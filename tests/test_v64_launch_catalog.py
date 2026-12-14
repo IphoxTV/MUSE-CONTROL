@@ -231,8 +231,8 @@ class V65Tests(unittest.TestCase):
                              "app_not_found")
 
     def test_versione_contratto_feature(self):
-        self.assertEqual(APP_VERSION, "v71")
-        self.assertEqual(contract.CONTRACT_VERSION, "v71.1")
+        self.assertEqual(APP_VERSION, "v72")
+        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
         features = SimPC().command_catalog()["features"]
         self.assertTrue(features["launch_catalog_entry_verified"])
         self.assertTrue(features["launch_candidates_on_error"])

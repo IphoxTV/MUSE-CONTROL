@@ -459,7 +459,8 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         self.audit("switch_monitor", {"from": previous, "to": selected})
         return result
 
-    def capture_frame(self, monitor: str | None = None) -> tuple[bytes, dict[str, Any]]:
+    def capture_frame(self, monitor: str | None = None,
+                      force_fresh: bool = False) -> tuple[bytes, dict[str, Any]]:
         """Capture one JPEG frame in memory; never write it to disk.
 
         ``info`` dichiara sempre: motore + etichetta fallback, metriche
@@ -479,7 +480,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                 data, info = self.capture_service.capture(
                     monitor=selected, region=region,
                     max_width=FRAME_MAX_WIDTH, quality=FRAME_JPEG_QUALITY,
-                    include_cursor=True)
+                    include_cursor=True, force_fresh=force_fresh)
                 info = dict(info)
             except Exception as capture_exc:
                 if platform.system() == "Windows":
@@ -638,8 +639,11 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
             return data, info
 
     def capture_screenshot(self, monitor: str | None = None) -> dict[str, Any]:
-        """Compatibility helper: frame metadata only, no file on disk."""
-        return self.capture_frame(monitor)[1]
+        """Compatibility helper: frame metadata only, no file on disk.
+
+        v72: screenshots are always force-fresh (no cached frame).
+        """
+        return self.capture_frame(monitor, force_fresh=True)[1]
 
     def _start_windows_frame_worker(self) -> subprocess.Popen[str]:
         script = r"""
@@ -2976,7 +2980,7 @@ def make_handler(agent: LocalAgent):
                 agent.note_client_activity()
                 try:
                     monitor = query.get("monitor", [agent.config.monitor])[0]
-                    info = agent.screen_info(monitor)
+                    info = agent.screen_info(monitor, force_fresh=query.get("force", ["0"])[0] in {"1", "true", "yes"})
                 except Exception as exc:
                     status = exc.status if isinstance(exc, AgentError) else 500
                     self._send_json(status, error_payload(str(exc), status))

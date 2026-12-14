@@ -70,7 +70,7 @@ for _mod_name, _names in (
 
 
 APP_NAME = "MUSE//CONTROL"
-APP_VERSION = "v71"
+APP_VERSION = "v72"
 DEFAULT_PORT = 47831
 MAX_BODY_BYTES = 1_000_000
 MAX_TEXT_BYTES = 200_000
@@ -611,7 +611,47 @@ print(f"python_tests: {passed} passed, {failed} failed, {skipped} skipped, {ran}
 sys.exit(5 if ran == 0 else (1 if failed else 0))
 """
 
-__all__ = ['CaptureService', 'Region', 'CaptureError', 'list_monitors', 'FrameMetrics', 'engine_label', 'UIAClient', 'UIAError', 'Workspace', 'WorkspaceError', 'annotate_windows', 'compact_output', 'AudioMeter', 'MediaError', 'parse_git_status_porcelain', 'path_policy', 'git_diagnosis', 'registry_modification_reason', 'registry_reason_in_file', 'resolve_tool_executable', 'media_action', 'media_capabilities', 'MODULE_ERRORS', 'APP_NAME', 'APP_VERSION', 'DEFAULT_PORT', 'MAX_BODY_BYTES', 'MAX_TEXT_BYTES', 'MAX_OUTPUT_CHARS', 'INPUT_ACTIONS', 'STREAM_ACTIONS', 'DIRECT_ACTIONS', 'MUTATING_ACTIONS', 'DELETE_MIN_INTERVAL_SECONDS', 'DELETE_BURST_LIMIT', 'DELETE_BURST_WINDOW_SECONDS', 'DELETE_ACTIONS', 'FRAME_MAX_WIDTH', 'FRAME_JPEG_QUALITY', 'FRAME_INTERVAL_SECONDS', 'BYPASS_ACTION_LOCK_ACTIONS', 'SHELL_LOCK_ACTIONS', 'READ_ONLY_ACTIONS', 'SAFETY_ACTIONS', 'SUPPORTED_ACTIONS', 'STALE_INPUT_SECONDS', 'APP_CATALOG_TTL_SECONDS', 'SCRIPT_LIKE_SUFFIXES', 'REGISTRY_FILE_SUFFIXES', 'SHELL_INTERPRETER_BASENAMES', 'REGISTRY_TOOL_BASENAMES', 'LAUNCHABLE_SUFFIXES', '_WinKeyboardInput', '_WinMouseInput', '_WinHardwareInput', '_WinInputUnion', '_WinInput', 'EXTENDED_VKS', 'KEYEVENTF_EXTENDEDKEY', 'KEYEVENTF_KEYUP', 'KEYEVENTF_UNICODE', '_win_mouse_input', '_win_key_input', 'Config', '_clean_powershell_error', '_PS_SCRIPT_CACHE', '_powershell_script_file', '_powershell_file_command', 'AgentError', 'error_payload', '_AUDIT_SENSITIVE_KEYS', 'sanitize_audit_value', 'child_env', 'PROTECTED_WRITE_PARTS', 'REGISTRY_PATTERNS', 'is_protected_write_path', 'registry_touch_detected', 'whole_pc_roots', '_PYTHON_TEST_RUNNER', 'launch_working_directory', 'normalize_process_name', 'parse_window_key', 'canonical_window_key']
+def clamp_window_rect_to_monitor(rect: Any, bounds: Any) -> dict[str, Any]:
+    """Clamp a window rect fully inside a monitor (pure, testable).
+
+    v72: windows focused/launched on Monitor 1 could stay mostly or
+    entirely outside the visible monitor. Size is capped to the
+    monitor minus margin; position is clamped, preserving position
+    when already visible instead of always centering.
+    """
+    def _get(obj, key, default=0):
+        if isinstance(obj, dict):
+            return obj.get(key, default)
+        return getattr(obj, key, default)
+    left = int(_get(bounds, "left", 0)); top = int(_get(bounds, "top", 0))
+    width = max(1, int(_get(bounds, "width", 1920)))
+    height = max(1, int(_get(bounds, "height", 1080)))
+    x = int(_get(rect, "x", _get(rect, "left", left)))
+    y = int(_get(rect, "y", _get(rect, "top", top)))
+    win_w = int(_get(rect, "width", 0) or
+                (int(_get(rect, "right", x)) - x))
+    win_h = int(_get(rect, "height", 0) or
+                (int(_get(rect, "bottom", y)) - y))
+    win_w = max(320, min(win_w or 960, max(320, width - 40)))
+    win_h = max(240, min(win_h or 640, max(240, height - 40)))
+    # If the window is mostly outside, center it; otherwise clamp.
+    visible_w = max(0, min(x + win_w, left + width) - max(x, left))
+    visible_h = max(0, min(y + win_h, top + height) - max(y, top))
+    visible_fraction = (visible_w * visible_h) / max(1, win_w * win_h)
+    if visible_fraction < 0.5:
+        x = left + max(0, (width - win_w) // 2)
+        y = top + max(0, (height - win_h) // 2)
+    else:
+        x = min(max(x, left), left + max(0, width - win_w))
+        y = min(max(y, top), top + max(0, height - win_h))
+    return {"x": x, "y": y, "width": win_w, "height": win_h,
+            "visible_fraction_before": round(visible_fraction, 3),
+            "inside_monitor": True, "monitor_bounds": {
+                "left": left, "top": top, "width": width,
+                "height": height}}
+
+
+__all__ = ['CaptureService', 'Region', 'CaptureError', 'list_monitors', 'FrameMetrics', 'engine_label', 'UIAClient', 'UIAError', 'Workspace', 'WorkspaceError', 'annotate_windows', 'compact_output', 'AudioMeter', 'MediaError', 'parse_git_status_porcelain', 'path_policy', 'git_diagnosis', 'registry_modification_reason', 'registry_reason_in_file', 'resolve_tool_executable', 'media_action', 'media_capabilities', 'MODULE_ERRORS', 'APP_NAME', 'APP_VERSION', 'DEFAULT_PORT', 'MAX_BODY_BYTES', 'MAX_TEXT_BYTES', 'MAX_OUTPUT_CHARS', 'INPUT_ACTIONS', 'STREAM_ACTIONS', 'DIRECT_ACTIONS', 'MUTATING_ACTIONS', 'DELETE_MIN_INTERVAL_SECONDS', 'DELETE_BURST_LIMIT', 'DELETE_BURST_WINDOW_SECONDS', 'DELETE_ACTIONS', 'FRAME_MAX_WIDTH', 'FRAME_JPEG_QUALITY', 'FRAME_INTERVAL_SECONDS', 'BYPASS_ACTION_LOCK_ACTIONS', 'SHELL_LOCK_ACTIONS', 'READ_ONLY_ACTIONS', 'SAFETY_ACTIONS', 'SUPPORTED_ACTIONS', 'STALE_INPUT_SECONDS', 'APP_CATALOG_TTL_SECONDS', 'SCRIPT_LIKE_SUFFIXES', 'REGISTRY_FILE_SUFFIXES', 'SHELL_INTERPRETER_BASENAMES', 'REGISTRY_TOOL_BASENAMES', 'LAUNCHABLE_SUFFIXES', '_WinKeyboardInput', '_WinMouseInput', '_WinHardwareInput', '_WinInputUnion', '_WinInput', 'EXTENDED_VKS', 'KEYEVENTF_EXTENDEDKEY', 'KEYEVENTF_KEYUP', 'KEYEVENTF_UNICODE', '_win_mouse_input', '_win_key_input', 'Config', '_clean_powershell_error', '_PS_SCRIPT_CACHE', '_powershell_script_file', '_powershell_file_command', 'AgentError', 'error_payload', '_AUDIT_SENSITIVE_KEYS', 'sanitize_audit_value', 'child_env', 'PROTECTED_WRITE_PARTS', 'REGISTRY_PATTERNS', 'is_protected_write_path', 'registry_touch_detected', 'whole_pc_roots', '_PYTHON_TEST_RUNNER', 'launch_working_directory', 'normalize_process_name', 'parse_window_key', 'canonical_window_key', 'clamp_window_rect_to_monitor']
 
 
 def x11_window_class(window_id: int) -> str:

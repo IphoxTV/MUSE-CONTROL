@@ -1241,8 +1241,15 @@ class DirectMixin:
                     target["native_handle"])
         if not user32.IsWindow(ctypes.c_void_p(child)):
             child = int(target["native_handle"])
+        if len(text) > 20000:
+            raise AgentError("Testo troppo lungo (max 20000 caratteri)")
         sent = 0
         for char in text:
+            if sent and sent % 256 == 0:
+                # Re-verify exact target between chunks (iterative).
+                target = self._direct_keyboard_target()
+                child = int(target.get("child_handle") or
+                            target["native_handle"])
             if char == "\r":
                 continue
             code = 0x0D if char == "\n" else ord(char)

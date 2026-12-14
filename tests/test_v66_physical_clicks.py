@@ -61,7 +61,7 @@ class V66Tests(unittest.TestCase):
    self.assertIn(('click','right',False),calls);self.assertIn(('click','left',True),calls)
    self.assertIn(('button','left',True),calls);self.assertIn(('scroll',0,120),calls)
  def test_page_gesture_recognizer_version(self):
-  self.assertEqual(APP_VERSION,'v71');self.assertEqual(contract.CONTRACT_VERSION,'v71.1')
+  self.assertEqual(APP_VERSION,'v72');self.assertEqual(contract.CONTRACT_VERSION,'v72.1')
   for needle in ('pendingPhysicalClick','pending.monitor === clickMonitor',"action:'double_click', button:'left'","send({action:'click', button, x:clickPoint.x","dragStarted","Math.hypot(point.x-activePointer.start.x"):
    self.assertIn(needle,PAGE)
   physical=PAGE[PAGE.index('let pendingPhysicalClick'):PAGE.index("stage.addEventListener('pointermove'")]

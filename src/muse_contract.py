@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-CONTRACT_VERSION = "v71.1"
+CONTRACT_VERSION = "v72.1"
 
 # Campi globali ammessi su ogni payload (trasporto/pagina).
 GLOBAL_FIELDS = {

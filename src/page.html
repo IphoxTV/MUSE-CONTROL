@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MUSE//CONTROL v71</title>
+<title>MUSE//CONTROL v72</title>
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
@@ -77,7 +77,7 @@
      micro pulsante; toolbar/status/chip/pannelli nascosti finche'
      non si apre il recupero. Interazione primaria diretta
      invisibile sull'immagine (direct_*), mai HUD per scrivere. */
-  /* v71: at rest ONE dot, top-right. It opens one small ordered
+  /* v72: at rest ONE dot, top-right. It opens one small ordered
      menu (recovery / commands / physical input / consent). Panels
      are compact, anchored top-right, one at a time, JSON collapsed:
      no fixed labels and no huge overlays over the monitor. The dot
@@ -607,7 +607,7 @@
 <div id="error" role="alert"></div>
 <div id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
   <div class="card">
-    <h1 id="onboardingTitle">MUSE//CONTROL v71</h1>
+    <h1 id="onboardingTitle">MUSE//CONTROL v72</h1>
     <ul>
       <li><strong>Monitor:</strong> click and type directly on the image.</li>
       <li><strong>Top-right dot:</strong> one dot opens a small menu: recovery, commands, physical input. No fixed labels at rest.</li>
@@ -654,7 +654,7 @@ function storageGet(key) {
 // chiave nuova = default nuovo, vecchie chiavi rimosse. Editor e
 // job migrano in modo sicuro nelle loro sezioni (contenuto sì,
 // fiducia/sha/stato/sorgente no: bozza legacy mai "corrente").
-const MONITOR_STORAGE_KEY = 'muse-control-monitor-v71';
+const MONITOR_STORAGE_KEY = 'muse-control-monitor-v72';
 ['muse-control-monitor', 'muse-control-monitor-v48', 'muse-control-monitor-v50'].forEach(key => {
   safeStorage.remove('localStorage', key);
   safeStorage.remove('sessionStorage', key);
@@ -744,7 +744,7 @@ let desktopUiaHereShown = 0, desktopUiaHereTotal = 0;
 let portaQuiRenderedWindows = []; // righe Porta qui davvero rese
 // v52 overlay classico: toggle persistito + dropdown collassati a
 // riposo. Espandere e' temporaneo (azione/Esc/toggle richiudono).
-let overlayEnabled = storageGet('muse-control-overlay-v71') === '1';
+let overlayEnabled = storageGet('muse-control-overlay-v72') === '1';
 let portaQuiExpanded = false, desktopExpanded = false;
 let launcherExpanded = false, menuStackExpanded = false;
 let portaQuiSummaryVisible = false;
@@ -811,7 +811,7 @@ function semanticFieldTargetOrWindow() {
   return freshSemanticTarget() || targetedWindowFieldIdentity();
 }
 let physicalArmed = false;
-let physicalExpiresAt = null; // v71: nessuna scadenza
+let physicalExpiresAt = null; // v72: nessuna scadenza
 let physicalExpiresIn = null;
 let physicalNoticeAt = 0;
 let physicalConsent = {status:'none'};
@@ -840,7 +840,7 @@ function syncPhysicalState(state) {
   }
   if (r.input_enabled !== undefined) inputEnabled = Boolean(r.input_enabled);
   if (r.physical_consent) physicalConsent = asObject(r.physical_consent);
-  // v71: physical_expires_in_seconds=null, consenso senza scadenza.
+  // v72: physical_expires_in_seconds=null, consenso senza scadenza.
   physicalExpiresIn = null;
   physicalExpiresAt = null;
   if (!physicalArmed && typeof lockedTypeTarget !== 'undefined' &&
@@ -923,7 +923,7 @@ function syncPhysicalState(state) {
 }
 let hudOpen = false;
 let lastDirectLogText = 'Last direct: none';
-// v71: one dot, one small menu, one compact panel at a time.
+// v72: one dot, one small menu, one compact panel at a time.
 function setControlMenu(open) {
   const menu = document.getElementById('controlMenu');
   const dot = document.getElementById('controlDot');
@@ -994,6 +994,39 @@ function physicalPageAllowed(payload) {
 // fisico armato E foreground ancora uguale al target. Brave/chat/
 // MUSE//CONTROL/shell non sono mai target: default semantic_set_value.
 let lockedTypeTarget = null; // target_identity + lockedAt
+const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v72';
+function persistTypeTarget() {
+  if (lockedTypeTarget) {
+    safeStorage.set('localStorage', TYPE_TARGET_STORAGE_KEY,
+      JSON.stringify(typeTargetIdentity(lockedTypeTarget)));
+  } else {
+    safeStorage.remove('localStorage', TYPE_TARGET_STORAGE_KEY);
+  }
+}
+function restoreTypeTarget() {
+  // Safe auto-relock after reload/handoff: only the exact saved
+  // hwnd+process+title+window_key, still present and not forbidden.
+  // Never auto-lock the generic foreground.
+  if (lockedTypeTarget) return lockedTypeTarget;
+  let saved = null;
+  try {
+    saved = JSON.parse(safeStorage.get(
+      'localStorage', TYPE_TARGET_STORAGE_KEY) || 'null');
+  } catch (error) { saved = null; }
+  if (!saved || !saved.native_handle) return null;
+  const known = asObjectArray(windowsList).find(win =>
+    fmtCount(win.native_handle, 0) === fmtCount(saved.native_handle, 0) &&
+    fmtText(win.process_name, '').toLowerCase() ===
+      fmtText(saved.process_name, '').toLowerCase() &&
+    fmtText(win.title, '') === fmtText(saved.title, '') &&
+    fmtText(win.window_key, '') === fmtText(saved.window_key, ''));
+  if (!known || forbiddenTypeTargetReason(known)) return null;
+  lockedTypeTarget = {...typeTargetIdentity(known),
+    lockedAt: Date.now(), lockReason: 'restored-exact'};
+  typeTargetBlockedReason = '';
+  renderTypeTargetIndicator();
+  return lockedTypeTarget;
+}
 let typeTargetBlockedReason = '';
 let typeTargetNoticeAt = 0;
 let lastWindowsMergeAt = 0;
@@ -1107,6 +1140,7 @@ function unlockTypeTarget(reason) {
     return false;
   }
   lockedTypeTarget = null;
+  if (typeof persistTypeTarget === 'function') persistTypeTarget();
   typeTargetBlockedReason = reason || '';
   if (typeof cancelPendingInput === 'function') {
     cancelPendingInput(item =>
@@ -1157,6 +1191,7 @@ function lockTypeTarget(win, reason) {
   lockedTypeTarget = {...typeTargetIdentity(known),
     lockedAt: Date.now(), lockReason: fmtText(reason, 'explicit')};
   typeTargetBlockedReason = '';
+  if (typeof persistTypeTarget === 'function') persistTypeTarget();
   renderTypeTargetIndicator();
   if (typeof wsShow === 'function') {
     wsShow(typeTargetLabel(lockedTypeTarget) +
@@ -1824,7 +1859,7 @@ function showError(message) {
   errorEl.textContent = fmtText(message, 'Error');
   errorEl.style.display = 'block';
   clearTimeout(showError.timer);
-  showError.timer = setTimeout(() => errorEl.style.display = 'none', 10000); // v71 error popup: at least 10 seconds
+  showError.timer = setTimeout(() => errorEl.style.display = 'none', 10000); // v72 error popup: at least 10 seconds
 }
 // Un errore JS imprevisto non deve lasciare i controlli nascosti:
 // sblocca la geometria e ridisegna l'overlay con l'ultimo scan noto.
@@ -1861,10 +1896,10 @@ function engineLabel() {
     /fallback/i.test(screenInfo.captureMode || '');
   return fallback ? `⚠ fallback ${name}` : name;
 }
-const PAGE_VERSION = 'v71';
+const PAGE_VERSION = 'v72';
 let serverVersion = '', serverBuildHash = '', serverDiskMismatch = false;
 function versionBannerText() {
-  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v71';
+  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v72';
   if (serverVersion !== PAGE_VERSION) return ` · ⚠ agent version ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent and restart START.bat`;
   if (serverDiskMismatch) return ' · ⚠ files on disk differ from the running process (extracted over a live agent): restart START.bat';
   return ` · ${PAGE_VERSION}`;
@@ -2190,7 +2225,7 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
     return {response, data};
   } finally { clearTimeout(timer); }
 }
-const CONTRACT_VERSION = 'v71.1';
+const CONTRACT_VERSION = 'v72.1';
 // v62 deadline unica client/server: server direct <=18 s, pagina
 // 25 s (mai abort a 8 s mentre strategie touch/SC sono in corso).
 const ACTION_TIMEOUT_MS = {
@@ -2198,7 +2233,7 @@ const ACTION_TIMEOUT_MS = {
   direct_type:15000, direct_key:15000,
   semantic_invoke:20000, semantic_expand:20000,
   semantic_click:20000, semantic_hover:2500, mouse_move:2500,
-  ui_tree:12000, audit_start:15000};
+  ui_tree:4500, audit_start:15000};
 const DIRECT_SERVER_DEADLINE_MS = 18000;
 function actionTimeoutMs(payload) {
   return ACTION_TIMEOUT_MS[payload && payload.action] || 8000;
@@ -2443,7 +2478,7 @@ function showDirectToast(text, bad) {
   el.style.display = 'block';
   clearTimeout(showDirectToast.timer);
   showDirectToast.timer = setTimeout(
-    () => { el.style.display = 'none'; }, bad ? 10000 : 4500); // v71 error popup >=10s
+    () => { el.style.display = 'none'; }, bad ? 10000 : 4500); // v72 error popup >=10s
 }
 let directProgressTimer = null;
 function clearDirectProgress() {
@@ -3316,7 +3351,7 @@ function isSelfSemanticElement(item, label) {
     "clipboard (separata dall'editor file)",
     'copia clipboard in editor file',
     'nessun target — digita bloccato',
-    // v71 English labels (Italian above kept for cached pages).
+    // v72 English labels (Italian above kept for cached pages).
     'group', 'action', 'run', 'technical audit', 'audit… cancel',
     'hide panel', 'show panel', 'close tab', 'close editor',
     'close output', 'close clipboard', 'lock keyboard target',
@@ -4429,6 +4464,7 @@ function mergeWindows(incoming, complete = true, nowOverride) {
   if (typeof lastWindowsMergeAt !== 'undefined') {
     lastWindowsMergeAt = now;
   }
+  if (typeof restoreTypeTarget === 'function') restoreTypeTarget();
   if (typeof lockedTypeTarget !== 'undefined' && lockedTypeTarget &&
       typeof onTypeTargetForegroundChanged === 'function') {
     onTypeTargetForegroundChanged();
@@ -4516,7 +4552,7 @@ async function refreshSemantic(force = false) {
   try {
     const {response, data} = await fetchJsonWithTimeout(
       '/api/ui-tree' + (force ? '?force=1' : ''),
-      {cache:'no-store'}, 12000);
+      {cache:'no-store'}, 4500);
     if (seq !== semanticSeq) return; // risposta vecchia: non sovrascrivere
     if (epochAtStart !== scanEpoch) {
       semanticQueued = true; return; // scan pre-Esc/AltTab/click
@@ -4704,7 +4740,7 @@ async function refreshSemantic(force = false) {
     semanticSignature = signature; // solo dopo render riuscito
   } catch (error) {
     semanticError = error.name === 'AbortError'
-      ? 'UI scan client timeout (12 s): keeping last stale scan' : error.message;
+      ? 'UI scan client timeout (4.5 s): keeping last stale scan' : error.message;
     semanticComplete = false; // mai complete=true su dati vecchi
     setStatus();
   } finally {
@@ -4751,7 +4787,7 @@ async function loadStatusNow() {
   const seq = ++statusSeq;
   const started = performance.now();
   const {response, data: rawData} = await fetchJsonWithTimeout(
-    '/api/status', {cache:'no-store'}, 8000);
+    '/api/status', {cache:'no-store'}, 4000);
   if (!response.ok) {
     throw new Error(parseError(rawData, 'Status HTTP ' + response.status));
   }
@@ -4770,7 +4806,7 @@ async function loadStatusNow() {
   if (serverVersion && serverVersion !== PAGE_VERSION) {
     showError(`Agent ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent's black window and restart START.bat from the folder ${PAGE_VERSION}.`);
   } else if (!serverVersion) {
-    showError('Agent without a version (old process): close its black window and restart START.bat v71.');
+    showError('Agent without a version (old process): close its black window and restart START.bat v72.');
   } else if (serverDiskMismatch) {
     showError('Files on disk differ from the running process: restart START.bat (extracted over a live agent).');
   }
@@ -4880,7 +4916,7 @@ function flushMove() {
   send({action:'mouse_move', x:point.x, y:point.y, monitor:point.monitor});
 }
 let activePointer = null; // {id, button, suppressUp, monitor}
-let pendingPhysicalClick = null; // v71: attesa doppio, mai down/up spezzati
+let pendingPhysicalClick = null; // v72: attesa doppio, mai down/up spezzati
 function cancelPendingPhysicalClick() {
   if (pendingPhysicalClick) clearTimeout(pendingPhysicalClick.timer);
   pendingPhysicalClick = null;
@@ -4955,7 +4991,7 @@ stage.addEventListener('pointerdown', event => {
   lastPoint = point;
   const button = buttonName(event);
   nextRightClick = false; // consumato da questo clic, qualunque esso sia
-  // v71 gesto fisico classico riconosciuto in pagina:
+  // v72 gesto fisico classico riconosciuto in pagina:
   // - destro/centrale: click atomico button=right/middle all'up,
   //   mai context_menu con Esc preventivo (menu non compariva);
   // - sinistro singolo: attesa 300 ms per distinguere doppio;
@@ -5134,17 +5170,42 @@ stage.addEventListener('wheel', event => {
   }
 }, {passive:false});
 
-function sendTypeText(text) {
-  if (!text) return;
-  if (physicalArmed) {
-    sendTypeText(text);
-  } else {
-    send({action:'direct_type', text, type_source:'keyboard'});
+const TYPE_CHUNK_CHARS = 256;
+function typeTextChunks(text) {
+  const chunks = [];
+  for (let i = 0; i < text.length; i += TYPE_CHUNK_CHARS) {
+    chunks.push(text.slice(i, i + TYPE_CHUNK_CHARS));
   }
+  return chunks;
+}
+function sendTypeText(text) {
+  // v72 root fix: physical mode used to call itself forever
+  // (RangeError: Maximum call stack size exceeded on the first
+  // keystroke/paste while armed at startup). Iterative chunks only.
+  text = String(text || '');
+  if (!text) return Promise.resolve({ok:true, typed_chars:0});
+  const action = (physicalArmed && lockedTypeTarget) ? 'type' : 'direct_type'; // action:'direct_type' when disarmed
+  let chain = Promise.resolve({ok:true});
+  for (const chunk of typeTextChunks(text)) {
+    chain = chain.then(() => send(
+      {action, text:chunk, type_source:'keyboard'}));
+  }
+  return chain.catch(error => { showError(error.message); return {ok:false}; });
 }
 function sendKeyCombo(key) {
-  if (physicalArmed) sendKeyCombo(key);
-  else send({action:'direct_key', key});
+  if (physicalArmed && lockedTypeTarget) return send({action:'key', key});
+  return send({action:'direct_key', key});
+}
+async function pasteDirectText() {
+  // Ctrl+V outside #keys: read the page clipboard when the browser
+  // allows it and type it in chunks to the locked/direct target.
+  // Fallback: focus #keys so the native paste event supplies text.
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) { await sendTypeText(text); return true; }
+  } catch (error) {}
+  keys.focus({preventScroll:true});
+  return false;
 }
 function isPrintable(event) {
   return event.key && event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey;
@@ -5246,6 +5307,13 @@ function handleRemoteKeyDown(event) {
       nextRightClick = !nextRightClick;
       setStatus();
     }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey &&
+      String(event.key || '').toLowerCase() === 'v') {
+    if (event.target === keys) return; // native paste event -> chunks
+    event.preventDefault();
+    if (!event.repeat) pasteDirectText();
     return;
   }
   if (!physicalArmed && (event.key === 'Meta' || event.key === 'OS' ||
@@ -5421,6 +5489,14 @@ window.addEventListener('keydown', event => {
     if (hudOpen) { setHud(false); return; }
     if (closeTopTemporaryPanel()) return;
     invalidateScanEpoch('escape');
+    if (physicalArmed && lockedTypeTarget && !popupMenuOpen) {
+      // v72: Escape belongs to the locked keyboard target (e.g. cmd
+      // cancelling a command); dismiss_shell alone never delivered it.
+      send({action:'key', key:'Escape'})
+        .catch(error => showError(error.message));
+      setTimeout(() => refreshSemantic(true).catch(() => {}), 350);
+      return;
+    }
     if (!physicalArmed) {
       send({action:'direct_key', key:'Escape'})
         .catch(() => send({action:'dismiss_shell'}).catch(() => {}));
@@ -5706,7 +5782,7 @@ function refreshEditorLabel() {
 // salvati a ogni modifica/caricamento, ripristinati al reload.
 // Prima la bozza veniva scritta su pagehide e mai riletta: reload
 // = editor vuoto o restored-unknown senza sorgente.
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v71';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v72';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48',
   'muse-editor-draft'];
 const EDITOR_DRAFT_LEGACY_KEY = EDITOR_DRAFT_LEGACY_KEYS[0];
@@ -6292,7 +6368,7 @@ renderCmdTemplates();
 $('wsToggleOverlay').addEventListener('click', event => {
   overlayEnabled = !overlayEnabled;
   if (!overlayEnabled) collapseOverlayStacks();
-  safeStorage.set('localStorage', 'muse-control-overlay-v71',
+  safeStorage.set('localStorage', 'muse-control-overlay-v72',
     overlayEnabled ? '1' : '0');
   event.target.setAttribute('aria-pressed', String(overlayEnabled));
   // Stato derivato subito: niente status "overlay nascosto" stale
@@ -9135,7 +9211,7 @@ $('wsMonitor').addEventListener('blur', () => {
 // v50: onboarding versionato. Il "non mostrare più" <=v48 NON
 // viene ereditato (guida/default vecchi non sopprimono la v50):
 // chiavi legacy rimosse, seen/never solo v50.
-const ONBOARDING_KEY = 'muse-control-onboarding-v71';
+const ONBOARDING_KEY = 'muse-control-onboarding-v72';
 const ONBOARDING_LEGACY_KEYS = ['muse-control-onboarding-v48',
   'muse-control-onboarding', 'muse-control-onboarding-v29'];
 ONBOARDING_LEGACY_KEYS.forEach(key => {
@@ -9174,7 +9250,7 @@ function closeOnboarding(never) {
 $('wsHelp').addEventListener('click', openOnboarding);
 $('onboardingClose').addEventListener('click', () => closeOnboarding(false));
 $('onboardingNever').addEventListener('click', () => closeOnboarding(true));
-// v71: nessun papiro/primo avvio automatico all'apertura plugin.
+// v72: nessun papiro/primo avvio automatico all'apertura plugin.
 // Init con retry indipendenti: status, screen-info e stream non si
 // bloccano a vicenda; il primo status valido applica il monitor salvato.
 (function init() {

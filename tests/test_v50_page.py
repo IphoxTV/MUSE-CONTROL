@@ -91,8 +91,8 @@ def _css_block(selector: str) -> str:
 
 def test_no_version_bump_and_ui_classica() -> None:
     # Integrazione/bump dopo: questo fronte non tocca la versione.
-    assert "<title>MUSE//CONTROL v71</title>" in PAGE
-    assert "PAGE_VERSION = 'v71'" in PAGE
+    assert "<title>MUSE//CONTROL v72</title>" in PAGE
+    assert "PAGE_VERSION = 'v72'" in PAGE
     # Desktop dominante + toolbar sottile preservati.
     stage = _css_block("#stage")
     assert "position:fixed" in stage and "inset:0" in stage

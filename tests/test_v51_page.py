@@ -72,11 +72,11 @@ def _function_source(name: str) -> str:
 
 
 def test_version_and_classic_ui() -> None:
-    assert "<title>MUSE//CONTROL v71</title>" in PAGE
-    assert "PAGE_VERSION = 'v71'" in PAGE
-    assert "CONTRACT_VERSION = 'v71.1'" in PAGE
+    assert "<title>MUSE//CONTROL v72</title>" in PAGE
+    assert "PAGE_VERSION = 'v72'" in PAGE
+    assert "CONTRACT_VERSION = 'v72.1'" in PAGE
     assert 'id="wsToggleOverlay"' in PAGE
-    assert "muse-control-overlay-v71" in PAGE
+    assert "muse-control-overlay-v72" in PAGE
     assert "body.overlay-off :is(#semantic, #moveHere)" in PAGE
     # Toolbar sottile e stage pieno preservati.
     assert "#workspace.compact { height:40px; }" in PAGE
@@ -114,7 +114,7 @@ def test_collapsible_stacks_wiring() -> None:
     close_top = _function_source("closeTopTemporaryPanel")
     assert "collapseOverlayStacks()" in close_top
     # Output piu' stretto/basso.
-    assert "width:min(340px,calc(100vw - 16px))" in PAGE  # v71 compact output
+    assert "width:min(340px,calc(100vw - 16px))" in PAGE  # v72 compact output
     assert "bottom:64px" in PAGE
 
 

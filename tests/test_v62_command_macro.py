@@ -69,7 +69,7 @@ class CommandTests(unittest.TestCase):
                 {"verb": "run", "args": {"command": "git_status", "path": td}},
                 {"verb": "script", "args": {"text": "print(1)", "language": "python"}},
                 {"verb": "windows", "args": {}},
-                {"verb": "focus", "args": {"title": "Blocco"}},
+                {"verb": "focus", "args": {"title": "Blocco note"}},
                 {"verb": "move", "args": {"process": "notepad", "monitor": "1"}},
             ]})
             self.assertTrue(r["complete"], r)
@@ -114,8 +114,8 @@ class CommandTests(unittest.TestCase):
         contract.validate_payload("macro", {"action": "macro", "steps": [{"verb": "status"}]})
         self.assertIn('id="cmdInput"', PAGE)
         self.assertIn("action:'command'", PAGE)
-        self.assertEqual(APP_VERSION, "v71")
-        self.assertEqual(contract.CONTRACT_VERSION, "v71.1")
+        self.assertEqual(APP_VERSION, "v72")
+        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
 
 if __name__ == "__main__":
     unittest.main()

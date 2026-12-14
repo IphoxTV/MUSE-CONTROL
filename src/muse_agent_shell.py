@@ -23,7 +23,8 @@ from muse_agent_common import (
     AgentError, REGISTRY_FILE_SUFFIXES, REGISTRY_TOOL_BASENAMES,
     SCRIPT_LIKE_SUFFIXES, SHELL_INTERPRETER_BASENAMES, _clean_powershell_error,
     _powershell_file_command, canonical_window_key, child_env,
-    launch_working_directory, normalize_process_name,
+    clamp_window_rect_to_monitor, launch_working_directory,
+    normalize_process_name,
     parse_window_key, path_policy,
     registry_touch_detected, x11_window_class,
 )
@@ -199,6 +200,7 @@ def key_with_locked_target(key: str, locked_target: Any,
             "abort_reason": check["abort_reason"],
             "typed_chars": 0, "verified": check["ok"],
             "keyboard_used": True}
+
 
 
 
@@ -1689,10 +1691,14 @@ class ShellMixin:
         rect = RECT()
         if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
             raise AgentError("Impossibile leggere la finestra")
-        win_width = max(320, min(rect.right - rect.left, width - 40))
-        win_height = max(240, min(rect.bottom - rect.top, height - 40))
-        x = left + max(0, (width - win_width) // 2)
-        y = top + max(0, (height - win_height) // 2)
+        clamped = clamp_window_rect_to_monitor(
+            {"x": rect.left, "y": rect.top,
+             "width": rect.right - rect.left,
+             "height": rect.bottom - rect.top}, bounds)
+        # Explicit move-to-monitor centers a mostly-outside window;
+        # clamp helper already centers <50% visible and clamps rest.
+        win_width = clamped["width"]; win_height = clamped["height"]
+        x = clamped["x"]; y = clamped["y"]
         ok = user32.SetWindowPos(hwnd, None, x, y, win_width, win_height, 0x0004 | 0x0040)
         if not ok:
             raise AgentError(f"SetWindowPos non riuscito: errore {ctypes.get_last_error()}")
@@ -1790,7 +1796,7 @@ class ShellMixin:
         target = resolved["target"]
         opened = self.open_app_path(target.get("path") or "",
                                     target.get("uri") or "")
-        # v71: same verifier as command launch — long wait for slow
+        # v72: same verifier as command launch — long wait for slow
         # apps, process/title scoring, already-open window counts.
         # The old loop waited 5 s for ANY new external window and
         # failed an already-open app.
@@ -1804,8 +1810,7 @@ class ShellMixin:
         matched = verification.get("matched_window")
         moved = None
         move_warning = ""
-        if matched and monitor and not verification.get(
-                "matched_existing"):
+        if matched and monitor:
             try:
                 moved = self.move_window_to_monitor(
                     int(matched["native_handle"]), monitor,
@@ -1858,8 +1863,14 @@ class ShellMixin:
             raise AgentError(f"{label}: risposta vuota", 500)
         return result
 
-    def screen_info(self, monitor: str | None = None) -> dict[str, Any]:
+    def screen_info(self, monitor: str | None = None,
+                    force_fresh: bool = False) -> dict[str, Any]:
         selected = self.normalize_monitor(monitor)
+        if force_fresh:
+            # v72: explicit screenshot/screen-info must never serve a
+            # stale cached frame after an action/handoff.
+            self.last_screens.pop(selected, None)
+            return self.capture_frame(selected, force_fresh=True)[1]
         cached = self.last_screens.get(selected)
         # Cache pre-crop/post-crop incoerente con la regione corrente:
         # ricattura, altrimenti la pagina conferma geometria vecchia

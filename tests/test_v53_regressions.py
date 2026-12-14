@@ -323,7 +323,7 @@ class TestClientWorkerContract(unittest.TestCase):
         self.assertIn("$targetedWindow", WORKER)
 
     def test_contract_targeted_and_window_action_verified(self):
-        self.assertEqual(contract.CONTRACT_VERSION, "v71.1")
+        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
         self.assertIn("targeted_window",
                       contract.ACTION_CONTRACTS["semantic_set_value"]
                       ["optional"])
@@ -339,9 +339,9 @@ class TestClientWorkerContract(unittest.TestCase):
 
 class TestPageOverlayCounts(unittest.TestCase):
     def test_version_and_targeted_page_wiring(self):
-        self.assertIn("<title>MUSE//CONTROL v71</title>", PAGE)
-        self.assertIn("PAGE_VERSION = 'v71'", PAGE)
-        self.assertIn("CONTRACT_VERSION = 'v71.1'", PAGE)
+        self.assertIn("<title>MUSE//CONTROL v72</title>", PAGE)
+        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
+        self.assertIn("CONTRACT_VERSION = 'v72.1'", PAGE)
         self.assertIn("function targetedWindowFieldIdentity()", PAGE)
         self.assertIn("semanticFieldTargetOrWindow()", PAGE)
         self.assertIn("targeted hwnd discovery", PAGE)

@@ -39,7 +39,7 @@ if ($OpenBrowser) { $Arguments += '--open-browser' }
 
 & $Command @Prefix -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)'
 if ($LASTEXITCODE -ne 0) { throw 'Serve Python 3.10 o superiore (testato 3.12).' }
-Write-Host 'Starting MUSE//CONTROL v71. Keep this window open.'
+Write-Host 'Starting MUSE//CONTROL v72. Keep this window open.'
 Write-Host 'Apri una volta in Brave l''indirizzo completo stampato dall''agente.'
 & $Command @Arguments
 exit $LASTEXITCODE

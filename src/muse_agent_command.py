@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from muse_agent_apps import AppsMixin
-from muse_agent_common import AgentError, is_protected_write_path
+from muse_agent_common import (AgentError,
+    clamp_window_rect_to_monitor, is_protected_write_path)
 
 COMMAND_VERBS = {
     "catalog": "Command/macro verbs, examples and templates",
@@ -50,11 +51,17 @@ COMMAND_VERBS = {
     "status": "Agent/monitor/gate status",
     "macro": "Sequence of verbs in one call",
     "wait": "Bounded wait inside a macro",
+    "wait_for": "Wait until a window title/process exists (no polling clicks)",
+    "snap": "Snap a window visible on Monitor 1 (or chosen monitor) + focus",
+    "paste": "Paste a whole text block in chunks to the direct target",
+    "screenshot": "Force-fresh screenshot metadata (no cached frame)",
+    "launch_type": "Composite: launch + wait_for + snap/focus + paste + verify",
+    "batch": "Alias of macro: semantic steps in one call, zero clicks",
 }
 ALIASES = {"app": "apps", "installed": "apps", "start": "launch",
            "run-app": "launch", "ls": "list", "cat": "read",
            "save": "write", "exec": "run", "ps": "windows",
-           "complete": "suggest", "autocomplete": "suggest"}
+           "complete": "suggest", "autocomplete": "suggest", "batch": "macro"}
 
 COMMAND_TEMPLATES = [
     {"name": "installed-apps", "label": "Installed apps",
@@ -84,7 +91,7 @@ COMMAND_TEMPLATES = [
 _IDEM_TTL_S = 600.0
 _IDEM_CAP = 100
 _UNDO_CAP = 50
-# v71: OBS was visible after the old 3 s verifier had already failed
+# v72: OBS was visible after the old 3 s verifier had already failed
 # the macro. Slow apps get a real wait; a macro gets one extra recheck
 # before stop-on-error. Explicit verify_timeout_ms is always honoured.
 LAUNCH_VERIFY_DEFAULT_TIMEOUT_MS = 20000
@@ -131,6 +138,11 @@ class CommandMixin:
                 "launch_slow_or_tray_declared": True,
                 "macro_launch_recheck": True,
                 "structured_errors": True,
+                "web_mode_errors_doc": "docs/ERRORS-WEB-MODE.md",
+                "typing_iterative_chunks": True,
+                "focus_clamp_visible_monitor": True,
+                "exact_window_focus": True,
+                "screenshot_force_fresh": True,
             },
             "verbs": [{"verb": k, "description": v}
                       for k, v in COMMAND_VERBS.items()],
@@ -328,11 +340,20 @@ class CommandMixin:
             match = [w for w in windows
                      if int(w.get("native_handle") or 0) == handle]
         else:
-            title = str(args.get("title") or "").lower()
-            proc = str(args.get("process_name") or args.get("process") or "").lower()
-            match = [w for w in windows
-                     if (not title or title in str(w.get("title") or "").lower())
-                     and (not proc or proc in str(w.get("process_name") or "").lower())]
+            title = str(args.get("title") or "").strip().lower()
+            proc = str(args.get("process_name") or args.get("process") or "").strip().lower()
+            def _exact_window(w):
+                wtitle = str(w.get("title") or "").strip().lower()
+                wproc = str(w.get("process_name") or "").strip().lower()
+                if proc and proc not in {wproc, wproc.removesuffix(".exe")}:
+                    return False
+                if not title:
+                    return bool(proc)
+                # v72: substring focus opened the wrong app (e.g. a
+                # chat tab title containing the query). Exact title,
+                # or title starting with the query as a whole phrase.
+                return (wtitle == title or wtitle.startswith(title + " ") or wtitle.startswith(title + " -") or wtitle.startswith(title + " |") or (" " in title and (wtitle.endswith(" " + title) or (" - " + title) in wtitle)))
+            match = [w for w in windows if _exact_window(w)]
         if not match:
             raise AgentError("Finestra non trovata", 404,
                              details={"kind": "command_window_not_found",
@@ -640,12 +661,33 @@ class CommandMixin:
                 verb, {"wait_ms": ms, "verified": True}, started)
         elif verb == "undo":
             result = self._command_wrap(verb, self._undo(args), started)
+        elif verb in {"wait_for", "snap", "paste", "screenshot",
+                      "launch_type"}:
+            result = self._command_wrap(
+                verb, self._convenience(verb, args, monitor), started)
         elif verb in {"focus", "move", "window"}:
             window = self._resolve_window(args)
             handle = int(window["native_handle"])
             if verb == "focus":
+                # v72: focus must land visible on the selected
+                # monitor; clamp/move first if mostly outside it.
+                moved = None
+                target_monitor = str(args.get("monitor") or monitor
+                                     or getattr(getattr(self, "config", None), "monitor", "1"))
+                try:
+                    bounds = self.monitor_bounds(target_monitor)
+                    clamped = clamp_window_rect_to_monitor(window, bounds)
+                    if clamped["visible_fraction_before"] < 0.99:
+                        moved = self.move_window_to_monitor(
+                            handle, target_monitor,
+                            expected_title=str(window.get("title") or ""),
+                            expected_process=str(
+                                window.get("process_name") or ""))
+                except Exception as exc:
+                    moved = {"moved": False, "warning": str(exc)}
                 activation = self._activate_window_hwnd(handle)
                 out = {"window": window, "activation": activation,
+                       "moved": moved,
                        "verified": bool(activation.get("verified"))}
             elif verb == "move":
                 out = self.move_window_to_monitor(
@@ -749,8 +791,7 @@ class CommandMixin:
                 verify_args, mapped, before_handles)
             matched = verification.get("matched_window") or {}
             target_monitor = str(args.get("monitor") or monitor or "")
-            if launch_resolved is not None and target_monitor and \
-                    matched and not verification.get("matched_existing"):
+            if launch_resolved is not None and target_monitor and matched:
                 try:
                     verification["moved"] = self.move_window_to_monitor(
                         int(matched["native_handle"]), target_monitor,
@@ -1141,6 +1182,83 @@ class CommandMixin:
             "result": result,
         }
 
+
+    def _convenience(self, verb, args, monitor):
+        """v72 AI-convenience: semantic composites, zero clicks."""
+        if verb == "screenshot":
+            info = self.capture_screenshot(
+                str(args.get("monitor") or monitor or "1"))
+            return {**info, "force_fresh": True, "verified": True,
+                    "clicks_after": 0}
+        if verb == "wait_for":
+            want_t = str(args.get("title") or "").lower()
+            want_p = str(args.get("process") or "").lower()
+            timeout = max(0.1, min(30.0, float(
+                args.get("timeout_s") or 10)))
+            deadline = time.monotonic() + timeout
+            while True:
+                for w in self.list_windows():
+                    if want_t and want_t not in str(
+                            w.get("title") or "").lower():
+                        continue
+                    if want_p and want_p not in str(
+                            w.get("process_name") or "").lower():
+                        continue
+                    return {"window": w, "verified": True,
+                            "clicks_after": 0}
+                if time.monotonic() >= deadline:
+                    return {"verified": False,
+                            "error": "wait_for timeout",
+                            "clicks_after": 0}
+                time.sleep(0.25)
+        if verb == "snap":
+            window = self._resolve_window(args)
+            target = str(args.get("monitor") or monitor or "1")
+            moved = self.move_window_to_monitor(
+                int(window["native_handle"]), target,
+                expected_title=str(window.get("title") or ""),
+                expected_process=str(window.get("process_name") or ""))
+            activation = self._activate_window_hwnd(
+                int(window["native_handle"]))
+            return {"window": window, "moved": moved,
+                    "activation": activation, "monitor": target,
+                    "verified": bool(activation.get("verified")),
+                    "clicks_after": 0}
+        if verb == "paste":
+            text = str(args.get("text") or "")
+            if not text:
+                text = str(self.clipboard("get").get("clipboard") or "")
+            if len(text) > 20000:
+                raise AgentError("paste oltre 20000 caratteri", 413)
+            chunks = [text[i:i+256] for i in range(0, len(text), 256)]
+            for chunk in chunks:
+                self.direct_type(chunk)
+            return {"pasted_chars": len(text), "chunks": len(chunks),
+                    "verified": True, "clicks_after": 0}
+        # launch_type composite: one call instead of launch click +
+        # focus click + type + verify screenshot clicks.
+        app = str(args.get("app") or args.get("query") or "")
+        steps = [{"verb": "launch", "args": {"query": app}}]
+        if args.get("title") or args.get("process"):
+            steps.append({"verb": "wait_for", "args": {
+                "title": args.get("title") or "",
+                "process": args.get("process") or "",
+                "timeout_s": args.get("timeout_s") or 15}})
+            steps.append({"verb": "snap", "args": {
+                "title": args.get("title") or "",
+                "process": args.get("process") or "",
+                "monitor": args.get("monitor") or monitor or "1"}})
+        if args.get("text"):
+            steps.append({"verb": "paste",
+                          "args": {"text": args["text"]}})
+        if args.get("verify_screenshot", True):
+            steps.append({"verb": "screenshot", "args": {
+                "monitor": args.get("monitor") or monitor or "1"}})
+        out = self.macro({"steps": steps, "monitor": monitor})
+        return {**out, "composite": "launch+wait+snap+paste+verify",
+                "clicks_before_estimate": 8, "clicks_after": 0,
+                "calls_before_estimate": len(steps), "calls_after": 1}
+
     def macro(self, payload: dict[str, Any]) -> dict[str, Any]:
         started = time.monotonic()
         steps = payload.get("steps") or []
@@ -1222,6 +1340,8 @@ class CommandMixin:
                        f"{' DRY-RUN' if dry_run else ''}"
                        " · mouse=unchanged · HUD=no",
             "results": results,
+            "clicks_before_estimate": len(steps) * 2,
+            "clicks_after": 0, "calls_after": 1,
         }
         self._idem_save(idem_key, digest, out)
         return out

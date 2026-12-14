@@ -15,13 +15,13 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_version_and_ps():
-    assert agent.APP_VERSION == "v71"
-    assert "PAGE_VERSION = 'v71'" in PAGE
-    assert "CONTRACT_VERSION = 'v71.1'" in PAGE
+    assert agent.APP_VERSION == "v72"
+    assert "PAGE_VERSION = 'v72'" in PAGE
+    assert "CONTRACT_VERSION = 'v72.1'" in PAGE
     assert "${targetRole}:" in UIA
     assert "$targetRole:" not in UIA
     assert "utf-8-sig" in UIA
-    assert "v71" in README
+    assert "v72" in README
 
 
 def test_mouse_origin_not_poisoned():

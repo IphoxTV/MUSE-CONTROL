@@ -1,12 +1,12 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title MUSE//CONTROL v71
+title MUSE//CONTROL v72
 if not exist src\agent.py (echo src\agent.py missing & pause & exit /b 1)
 if not exist src\page.html (echo src\page.html missing & pause & exit /b 1)
 if not exist src\muse_uia_worker.ps1 (echo src\muse_uia_worker.ps1 missing & pause & exit /b 1)
 for %%F in (muse_agent_common.py muse_agent_shell.py muse_agent_input.py muse_agent_files.py muse_agent_semantic.py muse_agent_apps.py muse_agent_ui_tree.py muse_agent_project.py muse_agent_audit.py muse_agent_direct.py muse_agent_command.py muse_capture.py muse_uia.py muse_uia_com.py muse_ps_registry.py muse_workspace.py muse_media.py muse_contract.py muse_win32_types.py muse_pointer.py) do if not exist src\%%F (echo src\%%F missing & pause & exit /b 1)
-echo Starting MUSE//CONTROL v71...
+echo Starting MUSE//CONTROL v72...
 echo If an older agent is already running on port 47831, close its console window first.
 echo Monitor only, no onboarding wall: physical input ARMED from the start with no expiry, red top-right dot, click it to disarm. Whole PC enabled.
 echo Restrictions: registry and System32/SysWOW64/WinSxS are write-protected.

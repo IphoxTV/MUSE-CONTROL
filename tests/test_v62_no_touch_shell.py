@@ -110,6 +110,6 @@ class V61Tests(unittest.TestCase):
         self.assertTrue(r["cursor_moved"]);self.assertTrue(r["cursor_restored"]);self.assertEqual(u.pos,(10,20));self.assertEqual(u.set_calls,[(10,20)])
 
     def test_version(self):
-        self.assertEqual(APP_VERSION,"v71");self.assertEqual(contract.CONTRACT_VERSION,"v71.1");self.assertIn("PAGE_VERSION = 'v71'",PAGE)
+        self.assertEqual(APP_VERSION,"v72");self.assertEqual(contract.CONTRACT_VERSION,"v72.1");self.assertIn("PAGE_VERSION = 'v72'",PAGE)
 
 if __name__=="__main__": unittest.main()

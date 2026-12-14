@@ -325,9 +325,9 @@ class AgentSimIntegrationTests(unittest.TestCase):
         self.assertTrue(state["targeted_search_cache"])
         self.assertEqual(state["audit_scan_budget_ms"], 4500)
         self.assertEqual(state["start_wait_ms"], 800)
-        self.assertEqual(APP_VERSION, "v71")
-        self.assertEqual(contract.CONTRACT_VERSION, "v71.1")
-        self.assertIn("PAGE_VERSION = 'v71'", PAGE)
+        self.assertEqual(APP_VERSION, "v72")
+        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
 
     def test_worker_cache_findfirst_bounded(self):
         for needle in ("targetedCache", "FindFirst",

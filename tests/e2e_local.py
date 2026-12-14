@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """E2E locale riproducibile: Xvfb + demo_desktop + agente + Chromium.
 
-v71: no onboarding wall, only ONE top-right dot at rest (no fixed
+v72: no onboarding wall, only ONE top-right dot at rest (no fixed
 labels) opening a small ordered menu; compact panels, collapsed JSON;
 physical input ARMED at startup with no expiry and disarmable from
 the menu; direct click/type, recovery opens HUD, error popup >=10s,
@@ -269,7 +269,7 @@ def main(argv: list[str]) -> int:
             })""")
             assert not hud["hudClosed"], hud
             assert hud["workspace"] != "none", hud
-            assert "v71" in hud["status"], hud["status"][:300]
+            assert "v72" in hud["status"], hud["status"][:300]
             direct_log = page.text_content("#wsDirectLog") or ""
             assert direct_log.startswith("Last direct:"), direct_log
             assert "Direct" in direct_log, direct_log

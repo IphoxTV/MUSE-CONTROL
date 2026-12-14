@@ -248,10 +248,10 @@ class WorkerTargetedTests(unittest.TestCase):
         self.assertTrue(state["start_targeted_search"])
         self.assertTrue(state["dropdown_targeted_search"])
         self.assertEqual(state["targeted_near_margin_px"], 32)
-        self.assertEqual(APP_VERSION, "v71")
-        self.assertEqual(contract.CONTRACT_VERSION, "v71.1")
-        self.assertIn("PAGE_VERSION = 'v71'", PAGE)
-        self.assertIn("<title>MUSE//CONTROL v71</title>", PAGE)
+        self.assertEqual(APP_VERSION, "v72")
+        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
+        self.assertIn("<title>MUSE//CONTROL v72</title>", PAGE)
 
 
 

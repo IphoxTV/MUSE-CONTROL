@@ -900,7 +900,7 @@ class UiTreeMixin:
         if self.uia_client is not None:
             # Singleflight: agganciati allo scan in volo (budget ~2,2 s)
             # invece di servire stale forzato a 0,25 s.
-            if not self._ui_scan_lock.acquire(timeout=max(2.5, ((budget_ms or 2200) / 1000.0) + 1.5)):
+            if not self._ui_scan_lock.acquire(timeout=max(0.8, min(2.0, ((budget_ms or 1500) / 1000.0) + 0.5))):
                 # Scan gia' in corso: non accodare richieste per
                 # secondi (RTT 9 s v33). Cache dichiarata stale e
                 # complete=false, oppure errore incompleto onesto.
