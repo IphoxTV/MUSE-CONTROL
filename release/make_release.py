@@ -25,7 +25,7 @@ ALLOWLIST = [
     "START.bat", "README.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
     ".gitignore", ".gitattributes",
     "src/agent.py", "src/page.html", "src/muse_uia_worker.ps1",
-    "docs/FOR-MUSE.md", "docs/STRUCTURE.md",
+    "docs/FOR-MUSE.md", "docs/STRUCTURE.md", "docs/ERRORS-WEB-MODE.md",
     "docs/GATE-WINDOWS.md", "docs/UIA-COM-EVALUATION.md",
     "docs/USAGE-AUDIT.md", "docs/COMMAND-AUDIT.md",
     "docs/RESEARCH-SIMILAR-PROJECTS.md",

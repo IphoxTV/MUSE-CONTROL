@@ -15,7 +15,7 @@ page. No VPS, no extra account, no open router ports.**
 </p>
 
 <p align="center"><em>Demo desktop in the development environment — the real
-control-page layout, not a live Windows desktop. Current release: v71.</em></p>
+control-page layout, not a live Windows desktop. Current release: v72.</em></p>
 
 ## Quickstart (60 seconds)
 
@@ -258,6 +258,9 @@ Suggested GitHub topics: `computer-use`, `windows`, `ai-agents`,
   systemic failure causes and the rules that prevent them.
 - [docs/COMMAND-AUDIT.md](docs/COMMAND-AUDIT.md) — command/macro design
   audit and redesign.
+- [docs/ERRORS-WEB-MODE.md](docs/ERRORS-WEB-MODE.md) — web-mode field
+  errors and their root fixes (typing recursion, visibility, paste,
+  target restore, fresh screenshots).
 - [docs/UIA-COM-EVALUATION.md](docs/UIA-COM-EVALUATION.md) — UI
   Automation COM prototype vs. the PowerShell worker.
 - Research notes:
