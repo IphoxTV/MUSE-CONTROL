@@ -264,15 +264,6 @@ Suggested GitHub topics: `computer-use`, `windows`, `ai-agents`,
 - [docs/STRUCTURE.md](docs/STRUCTURE.md) — repository structure notes.
 - [docs/GATE-WINDOWS.md](docs/GATE-WINDOWS.md) — local gate and Windows
   self-test.
-- [docs/USAGE-AUDIT.md](docs/USAGE-AUDIT.md) — lessons from field use:
-  systemic failure causes and the rules that prevent them.
-- [docs/COMMAND-AUDIT.md](docs/COMMAND-AUDIT.md) — command/macro design
-  audit and redesign.
-- [docs/ERRORS-WEB-MODE.md](docs/ERRORS-WEB-MODE.md) — web-mode field
-  errors and their root fixes (typing recursion, visibility, paste,
-  target restore, fresh screenshots).
-- [docs/UIA-COM-EVALUATION.md](docs/UIA-COM-EVALUATION.md) — UI
-  Automation COM prototype vs. the PowerShell worker.
 - Research notes:
   [similar projects](docs/RESEARCH-SIMILAR-PROJECTS.md),
   [direct shell/dropdown behaviour](docs/RESEARCH-DIRECT-SHELL-DROPDOWN.md),
