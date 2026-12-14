@@ -16,7 +16,14 @@ class LicenseGithubTests(unittest.TestCase):
 
     def test_readme_and_release_include_license(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("# MUSE//CONTROL v71", readme)
+        self.assertTrue(readme.startswith("# MUSE//CONTROL\n"))
+        self.assertNotIn("# MUSE//CONTROL v", readme)
+        self.assertIn("Current release: v71", readme)
+        self.assertIn("assets/demo.gif", readme)
+        self.assertIn("## Quickstart", readme)
+        self.assertIn("## How it compares", readme)
+        self.assertIn("## FAQ", readme)
+        self.assertLess(readme.index("## Quickstart"), readme.index("## How it works"))
         self.assertIn("Apache License, Version 2.0", readme)
         self.assertIn("[LICENSE](LICENSE)", readme)
         self.assertNotIn("To be decided", readme)
@@ -25,7 +32,7 @@ class LicenseGithubTests(unittest.TestCase):
 
     def test_screenshot_assets_listed_for_validation(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for name in ("monitor.png", "command-bar.png", "macro.png",
+        for name in ("demo.gif", "monitor.png", "command-bar.png", "macro.png",
                      "physical-consent.png", "audit.png"):
             self.assertTrue((ROOT / "assets" / name).is_file(), name)
             self.assertIn(f"assets/{name}", readme)
