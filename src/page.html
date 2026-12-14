@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MUSE//CONTROL v76</title>
+<title>MUSE//CONTROL v80</title>
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
@@ -117,6 +117,13 @@
     font-weight:800; letter-spacing:.04em; opacity:.92; }
   #controlMenu .menuHint { padding:2px 8px 4px; font-size:10.5px;
     opacity:.72; }
+  #controlMenu .monitorChoice { display:flex; align-items:center;
+    gap:7px; padding:5px 8px; }
+  #controlMenu .monitorChoice label { flex:0 0 auto; font-size:12px; }
+  #dotMonitor { flex:1 1 auto; min-width:0; max-width:150px;
+    padding:4px 6px; border-radius:7px; color:#fff;
+    background:#1c2533; border:1px solid rgba(255,255,255,.3);
+    font-size:12px; }
   /* Consent state stays in the DOM (JSON + aria-live summary) for
      the bot, but visually it is a compact popup only when pending
      or explicitly opened from the menu: never fixed at rest, never
@@ -449,18 +456,32 @@
 </head>
 <body class="hud-closed">
 <main id="stage" aria-label="Remote monitor">
-  <img id="screen" alt="Monitor 1" draggable="false">
+  <img id="screen" alt="All screens (mosaic)" draggable="false">
+  <!-- v77-A: labels/bounds di ogni schermo e mapping coordinate
+       nel DOM (nascosto, niente overlay fissi a riposo). -->
+  <div id="monitorMosaic" hidden data-view="all" data-mosaic="true"
+       data-default-view="all" data-alias="mosaic=all"
+       data-lens-active="false" data-lens-gesture="Shift+click"
+       data-lens-return-view="previous"
+       aria-label="All screens mosaic: monitor labels and global bounds">
+    <div id="monitorMosaicLabels"></div>
+    <pre id="monitorMosaicJson">{}</pre>
+    <pre id="pointMappingJson">{}</pre>
+    <pre id="readBeforeActJson">{}</pre>
+    <pre id="lensStateJson">{}</pre>
+  </div>
   <div id="semantic" aria-label="Windows controls"></div>
   <div id="museCursor" aria-hidden="true"><span>MUSE</span></div>
 </main>
 <textarea id="keys" aria-label="Monitor keyboard input" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
 <button id="controlDot" class="controlDot" type="button" data-state="none" aria-expanded="false" aria-haspopup="true" aria-label="Control dot: open the small menu for recovery, commands and physical mouse input" title="Controls: recovery, commands, physical input"></button>
-<nav id="controlMenu" aria-label="Control menu: recovery, commands, physical mouse input">
+<nav id="controlMenu" aria-label="Control menu: monitor choice, recovery, commands, physical mouse input">
+  <div class="monitorChoice"><span class="menuDot" aria-hidden="true"></span><label for="dotMonitor">Monitors</label><select id="dotMonitor" aria-label="Choose one monitor or all screens together"><option value="all">All together (mosaic)</option><option value="1">Monitor 1 only</option></select></div>
   <button id="recoveryBtn" type="button" aria-expanded="false" aria-label="Recovery: bring window here, monitor switch, technical audit, workspace, emergency" title="Recovery: bring window here, monitor, audit, workspace"><span class="menuDot" aria-hidden="true"></span>Recovery</button>
   <button id="cmdBtn" type="button" aria-expanded="false" aria-label="Commands: open commands for apps, files, scripts and macros via web" title="Commands (Ctrl+K): apps, files, scripts, macros"><span class="menuDot" aria-hidden="true"></span>Commands<span class="menuState">Ctrl+K</span></button>
   <button id="physicalDot" type="button" data-state="none" aria-pressed="false" aria-label="Physical mouse input: user only, click to arm or disarm physical mouse and keyboard input" title="Physical mouse input: click to arm/disarm (user only)"><span class="menuDot" aria-hidden="true"></span>Physical input<span class="menuState" id="physicalMenuState">DISARMED</span></button>
   <button id="consentBtn" type="button" aria-expanded="false" aria-label="Consent details: physical input consent state, request, approve or deny (user only)" title="Consent details"><span class="menuDot" aria-hidden="true"></span>Consent details</button>
-  <div class="menuHint">One panel at a time · Esc closes</div>
+  <div class="menuHint">Shift+click: momentary lens · click/Esc returns to previous view</div>
 </nav>
 <section id="physicalConsent" data-state="none" aria-label="Physical mouse/keyboard input consent">
   <div id="physicalConsentSummary" role="status" aria-live="polite">Physical input DISARMED · consent=none · user mouse protected</div>
@@ -607,9 +628,9 @@
 <div id="error" role="alert"></div>
 <div id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
   <div class="card">
-    <h1 id="onboardingTitle">MUSE//CONTROL v76</h1>
+    <h1 id="onboardingTitle">MUSE//CONTROL v80</h1>
     <ul>
-      <li><strong>Monitor:</strong> click and type directly on the image.</li>
+      <li><strong>Monitors:</strong> both screens together (mosaic) by default; choose one monitor or all together from the top-right dot. Shift+click zooms only for that click, then dezoom returns to the exact previous view: the chosen single monitor, or the mosaic.</li>
       <li><strong>Top-right dot:</strong> one dot opens a small menu: recovery, commands, physical input. No fixed labels at rest.</li>
       <li><strong>Physical input:</strong> ARMED from startup with no expiry; the dot is red while armed, disarm from the menu.</li>
       <li><strong>Recovery:</strong> Bring here, monitor, audit, workspace. Real virtual monitor/mouse: signed driver or VM.</li>
@@ -654,9 +675,9 @@ function storageGet(key) {
 // chiave nuova = default nuovo, vecchie chiavi rimosse. Editor e
 // job migrano in modo sicuro nelle loro sezioni (contenuto sì,
 // fiducia/sha/stato/sorgente no: bozza legacy mai "corrente").
-const MONITOR_STORAGE_KEY = 'muse-control-monitor-v76';
-const SHARED_STATE_KEY = 'muse-control-shared-state-v76';
-const NO_AUTO_RELOAD = true; // v76: reconnect in place, never reload
+const MONITOR_STORAGE_KEY = 'muse-control-monitor-v80';
+const SHARED_STATE_KEY = 'muse-control-shared-state-v80';
+const NO_AUTO_RELOAD = true; // v77: reconnect in place, never reload
 function readSharedState() {
   try {
     const value = JSON.parse(safeStorage.get(
@@ -687,15 +708,18 @@ function persistMonitor(value) {
   persistSharedState({monitor:String(value)});
 }
 const savedMonitor = storageGet(MONITOR_STORAGE_KEY) ||
+  safeStorage.get('localStorage', 'muse-control-monitor-v79') ||
   safeStorage.get('localStorage', 'muse-control-monitor-v75') ||
   readSharedState().monitor || null;
-let monitor = savedMonitor || '1';
+// v77-A: vista di default = mosaico tutti gli schermi (all).
+let monitor = savedMonitor || 'all';
 let switchGeneration = 0; // token: solo l'ultimo switch applica la risposta
 let statusSeq = 0, firstStatusDone = false;
 let geometryRetryTimer = null, geometryRetryAttempt = 0;
 let onboardingOpen = false;
 let availableMonitors = [];
-let monitorLabel = 'Monitor ' + monitor;
+let monitorLabel = monitor === 'all'
+  ? 'All screens (mosaic)' : 'Monitor ' + monitor;
 let pendingMonitorValue = null; // switch in volo: la combobox non si desync
 let serverSupportsSemanticHover = false; // solo se il server lo dichiara
 let screenInfo = {width:0, height:0, left:0, top:0, captureMode:'', captureEngine:'', fallbackReason:'', fallbackUsed:false, cursorDrawn:null, frameAgeMs:null, elapsedMs:null, cropRegion:null, frameCached:null, contentFps:null, presentedFps:null};
@@ -769,7 +793,7 @@ let desktopUiaHereShown = 0, desktopUiaHereTotal = 0;
 let portaQuiRenderedWindows = []; // righe Porta qui davvero rese
 // v52 overlay classico: toggle persistito + dropdown collassati a
 // riposo. Espandere e' temporaneo (azione/Esc/toggle richiudono).
-let overlayEnabled = (storageGet('muse-control-overlay-v76') || safeStorage.get('localStorage','muse-control-overlay-v75')) === '1';
+let overlayEnabled = (storageGet('muse-control-overlay-v80') || safeStorage.get('localStorage','muse-control-overlay-v75')) === '1';
 let portaQuiExpanded = false, desktopExpanded = false;
 let launcherExpanded = false, menuStackExpanded = false;
 let portaQuiSummaryVisible = false;
@@ -870,7 +894,7 @@ function syncPhysicalState(state) {
   physicalExpiresAt = null;
   if (!physicalArmed && typeof lockedTypeTarget !== 'undefined' &&
       lockedTypeTarget) {
-    // v76: disarm blocks use but preserves exact target identity,
+    // v77: disarm blocks use but preserves exact target identity,
     // so refresh/another tab recovers it; typing still requires
     // re-arm + exact foreground verification server-side.
     typeTargetBlockedReason = 'physical input disarmed';
@@ -1025,7 +1049,7 @@ function physicalPageAllowed(payload) {
 // fisico armato E foreground ancora uguale al target. Brave/chat/
 // MUSE//CONTROL/shell non sono mai target: default semantic_set_value.
 let lockedTypeTarget = null; // target_identity + lockedAt
-const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v76';
+const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v80';
 function persistTypeTarget() {
   if (lockedTypeTarget) {
     const identity = typeTargetIdentity(lockedTypeTarget);
@@ -1352,6 +1376,9 @@ function clearGeometryStale() {
 }
 let zoomMode = '', zoomScale = 1, zoomOriginX = 0.5, zoomOriginY = 0.5;
 let cropActive = false;
+let transientLensActive = false;
+let lensReturnInFlight = false;
+let lensReturnState = null; // exact view before the momentary lens
 const windowsSeen = new Map(); // chiave -> {win, at}: unione stabile delle fonti
 const desktopSeen = new Map();
 let streamPaused = false;
@@ -1429,20 +1456,20 @@ function safeId(prefix) {
 }
 ['muse-control-client-id', 'muse-control-client-id-v48'].forEach(key =>
   safeStorage.remove('sessionStorage', key));
-// v76 multi-tab: one shared client/session identity for every tab
+// v77 multi-tab: one shared client/session identity for every tab
 // (localStorage), plus a per-load tab id. Refresh recovers the same
 // client/monitor/target; another tab joins the same session/screen.
 let clientId = safeStorage.get('localStorage',
-    'muse-control-client-id-v76') ||
+    'muse-control-client-id-v80') ||
   storageGet('muse-control-client-id-v53');
 if (!clientId) clientId = safeId('client');
-safeStorage.set('localStorage', 'muse-control-client-id-v76', clientId);
+safeStorage.set('localStorage', 'muse-control-client-id-v80', clientId);
 safeStorage.set('sessionStorage', 'muse-control-client-id-v53', clientId);
 const tabId = safeId('tab');
 let sharedChannel = null;
 try {
   if (typeof BroadcastChannel !== 'undefined') {
-    sharedChannel = new BroadcastChannel('muse-control-v76');
+    sharedChannel = new BroadcastChannel('muse-control-v80');
   }
 } catch (error) { sharedChannel = null; }
 function newCommandId() { return safeId('cmd'); }
@@ -1944,10 +1971,10 @@ function engineLabel() {
     /fallback/i.test(screenInfo.captureMode || '');
   return fallback ? `⚠ fallback ${name}` : name;
 }
-const PAGE_VERSION = 'v76';
+const PAGE_VERSION = 'v80';
 let serverVersion = '', serverBuildHash = '', serverDiskMismatch = false;
 function versionBannerText() {
-  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v76';
+  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v80';
   if (serverVersion !== PAGE_VERSION) return ` · ⚠ agent version ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent and restart START.bat`;
   if (serverDiskMismatch) return ' · ⚠ files on disk differ from the running process (extracted over a live agent): restart START.bat';
   return ` · ${PAGE_VERSION}`;
@@ -2019,7 +2046,7 @@ function currentSemanticAccounting() {
 function setStatus(extra='') {
   const input = !inputEnabled ? 'input disabled (view only)' : physicalArmed ? physicalIndicatorText() + ' · shared mouse/keyboard, clicks restore position' : 'Invisible direct · user mouse never moved · recovery dot only';
   const size = screenInfo.width ? ` ${screenInfo.width}×${screenInfo.height}` : '';
-  const crop = screenInfo.cropRegion || cropActive ? ' · server crop' : '';
+  const crop = transientLensActive ? ' · lens (click/Esc returns to previous view)' : screenInfo.cropRegion || cropActive ? ' · server crop' : '';
   const zoom = zoomMode ? ` · zoom ${zoomMode} ${String(zoomScale)}×` : '';
   // fps dalla variazione frame_version del server; se il frame è fermo da
   // oltre 3 s lo dichiariamo invece di mostrare un fps vecchio.
@@ -2273,7 +2300,7 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
     return {response, data};
   } finally { clearTimeout(timer); }
 }
-const CONTRACT_VERSION = 'v76.1';
+const CONTRACT_VERSION = 'v80.1';
 // v62 deadline unica client/server: server direct <=18 s, pagina
 // 25 s (mai abort a 8 s mentre strategie touch/SC sono in corso).
 const ACTION_TIMEOUT_MS = {
@@ -2281,7 +2308,7 @@ const ACTION_TIMEOUT_MS = {
   direct_type:15000, direct_key:15000,
   semantic_invoke:20000, semantic_expand:20000,
   semantic_click:20000, semantic_hover:2500, mouse_move:2500,
-  ui_tree:4500, audit_start:15000};
+  ui_tree:4500, audit_start:15000, read_snapshot:15000, zoom:20000, lens:20000, zoom_click:25000};
 const DIRECT_SERVER_DEADLINE_MS = 18000;
 function actionTimeoutMs(payload) {
   return ACTION_TIMEOUT_MS[payload && payload.action] || 8000;
@@ -2328,6 +2355,22 @@ function validateOutgoing(payload) {
       }
     }
   }
+  // v77-A read-before-act: tipi guard fail-fast anche in pagina.
+  for (const flag of ['read_before_act','require_stable_frame']) {
+    if (payload[flag] !== undefined &&
+        typeof payload[flag] !== 'boolean')
+      throw new Error(`Contract ${CONTRACT_VERSION}: ${flag} must be boolean`);
+  }
+  if (payload.expected_text !== undefined &&
+      !(typeof payload.expected_text === 'string' ||
+        (Array.isArray(payload.expected_text) &&
+         payload.expected_text.every(v => typeof v === 'string'))))
+    throw new Error(`Contract ${CONTRACT_VERSION}: expected_text must be string or string[]`);
+  if (payload.expected_window !== undefined &&
+      !(typeof payload.expected_window === 'string' ||
+        (payload.expected_window &&
+         typeof payload.expected_window === 'object')))
+    throw new Error(`Contract ${CONTRACT_VERSION}: expected_window must be string or object`);
   const required = ACTION_REQUIRED[payload.action];
   if (required) {
     for (const field of required) {
@@ -2441,6 +2484,13 @@ function noteInputResult(payload, result) {
       (r.mouse_used === false ? ' (user mouse not moved)' : '');
   }
   syncPhysicalState(result);
+  if (r.lens_returned_to_previous_view ||
+      r.returned_to_previous_view || r.lens_returned_to_mosaic ||
+      r.returned_to_mosaic) {
+    if (typeof applyPreviousView === 'function') {
+      applyPreviousView(r.lens_return || r);
+    }
+  }
   if (['type','key','key_down','key_up'].includes(payload.action) && r.abort_reason) {
     // Abort server (target/foreground): sblocca e dichiara, mai
     // continuare a digitare verso una finestra diversa.
@@ -2745,7 +2795,44 @@ function syncCropState(region) {
   const changed = next !== cropActive ||
     JSON.stringify(region || null) !== JSON.stringify(screenInfo.cropRegion || null);
   cropActive = next;
+  transientLensActive = Boolean(region &&
+    (region.transient_lens || region.return_to_previous_view ||
+     region.return_to_mosaic));
+  if (region && region.lens_return_state) {
+    lensReturnState = asObject(region.lens_return_state);
+  } else if (transientLensActive && region &&
+             (region.return_monitor || region.previous_monitor)) {
+    lensReturnState = {
+      monitor:String(region.return_monitor || region.previous_monitor),
+      selected_monitor:String(region.return_monitor ||
+                              region.previous_monitor),
+      return_monitor:String(region.return_monitor ||
+                            region.previous_monitor),
+      return_view:region.return_view || region.previous_view || 'previous',
+      capture_region:null};
+  }
   screenInfo.cropRegion = region || null;
+  const mosaicBox = $('monitorMosaic');
+  if (mosaicBox) {
+    mosaicBox.dataset.lensActive = String(transientLensActive);
+    mosaicBox.dataset.lensGesture = 'Shift+click';
+    mosaicBox.dataset.lensReturnView =
+      (lensReturnState && lensReturnState.return_view) || 'previous';
+    mosaicBox.dataset.lensReturnMonitor =
+      (lensReturnState && (lensReturnState.return_monitor ||
+                           lensReturnState.monitor)) || '';
+    const lensJson = $('lensStateJson');
+    if (lensJson) lensJson.textContent = JSON.stringify({
+      transient_lens:transientLensActive, gesture:'Shift+click',
+      return_view:(lensReturnState && lensReturnState.return_view) ||
+        'previous',
+      return_monitor:(lensReturnState &&
+        (lensReturnState.return_monitor || lensReturnState.monitor)) || null,
+      lens_return_state:lensReturnState || null,
+      region:region || null,
+      selected_monitor:String(monitor)});
+  }
+  document.body.classList.toggle('lens-active', transientLensActive);
   const button = $('wsCropServer');
   if (button) {
     const label = cropActive ? 'Normal server crop' : 'Server crop region';
@@ -2809,6 +2896,8 @@ function applyScreenInfo(screen) {
     populateMonitors(screen.monitors, screen.selected_monitor || monitor);
   }
   if (screen.monitor_label) monitorLabel = fmtText(screen.monitor_label, monitorLabel);
+  if (typeof renderMonitorMosaic === 'function')
+    renderMonitorMosaic(screen.mosaic);
   const version = finiteOrNull(screen.frame_version);
   if (version !== null) {
     const now = Date.now();
@@ -2838,7 +2927,11 @@ function applyScreenInfo(screen) {
   return before !== after;
 }
 function normalizeMonitorValue(value) {
-  const text = fmtText(value, '');
+  const raw = fmtText(value, '').trim().toLowerCase();
+  // v77-A: alias mosaico canonicalizzato a all, come il server.
+  const text = ['mosaic','mosaico','tutti','both','virtual',
+                'virtual-desktop','desktop'].includes(raw)
+    ? 'all' : fmtText(value, '');
   if (text === 'primary') {
     const primary = availableMonitors.find(item => item && item.primary);
     if (primary) return fmtText(primary.number ?? primary.id, text);
@@ -2851,22 +2944,33 @@ function syncMonitorSelect(selected) {
   // aggiunge un'opzione esplicita: mai lasciare la select sul primo
   // monitor mentre stream/status mostrano un altro (desync v32).
   const select = $('wsMonitor');
-  if (!select) return;
-  if (document.activeElement === select && pendingMonitorValue === null)
-    return; // v46: focalizzata+nessun pending = mai riscrivere
+  const dotSelect = $('dotMonitor');
+  if (!select && !dotSelect) return;
+  if (select && document.activeElement === select &&
+      pendingMonitorValue === null &&
+      (!dotSelect || document.activeElement !== dotSelect)) {
+    // v46: workspace focalizzata+nessun pending = mai riscrivere;
+    // la scelta nel pallino resta comunque allineata.
+    if (dotSelect && dotSelect.value !== String(monitor))
+      dotSelect.value = String(monitor);
+    return;
+  }
   let wanted = pendingMonitorValue !== null
     ? String(pendingMonitorValue)
     : normalizeMonitorValue(selected !== undefined ? selected : monitor);
   if (!wanted) wanted = String(monitor);
-  if (![...select.options].some(option => option.value === wanted)) {
-    const missing = document.createElement('option');
-    missing.value = wanted;
-    missing.textContent = wanted === 'all'
-      ? 'Both (virtual desktop)'
-      : `Monitor ${wanted} (not in server list)`;
-    select.appendChild(missing);
+  for (const target of [select, dotSelect]) {
+    if (!target) continue;
+    if (![...target.options].some(option => option.value === wanted)) {
+      const missing = document.createElement('option');
+      missing.value = wanted;
+      missing.textContent = wanted === 'all'
+        ? 'All together (mosaic)'
+        : `Monitor ${wanted} (not in server list)`;
+      target.appendChild(missing);
+    }
+    if (target.value !== wanted) target.value = wanted;
   }
-  if (select.value !== wanted) select.value = wanted;
 }
 function populateMonitors(monitors, selected) {
   // Solo oggetti con numero valido e unico: voci null/duplicate o un
@@ -2892,11 +2996,19 @@ function populateMonitors(monitors, selected) {
   // Mentre l'utente ha la combobox aperta/focalizzata non ricostruire
   // le opzioni (chiude il dropdown e resetta la scelta); la sync al
   // blur/change riallinea. Con switch in volo vale il pending.
-  const userChoosing = document.activeElement === select &&
+  const dotSelect = $('dotMonitor');
+  const userChoosing = (document.activeElement === select ||
+    document.activeElement === dotSelect) &&
     pendingMonitorValue === null;
   if (select.dataset.signature !== signature && !userChoosing) {
     if (select.dataset) select.dataset.signature = signature;
     select.textContent = '';
+    if (dotSelect) dotSelect.textContent = '';
+    const all = document.createElement('option');
+    all.value = 'all';
+    all.textContent = 'All together (mosaic)';
+    select.appendChild(all);
+    if (dotSelect) dotSelect.appendChild(all.cloneNode(true));
     for (const item of monitors) {
       const number = fmtText(item && (item.number ?? item.id), '?');
       const option = document.createElement('option');
@@ -2905,13 +3017,94 @@ function populateMonitors(monitors, selected) {
         `${item && item.primary ? ' · primary' : ''} · (${fmtText(item && item.left, '0')},${fmtText(item && item.top, '0')})` +
         `${deviceNameOf(item || {}) ? ' · ' + deviceNameOf(item || {}) : ''}`;
       select.appendChild(option);
+      if (dotSelect) {
+        const dotOption = document.createElement('option');
+        dotOption.value = number;
+        dotOption.textContent = `Monitor ${number} only` +
+          `${item && item.primary ? ' · primary' : ''}`;
+        dotSelect.appendChild(dotOption);
+      }
     }
-    const all = document.createElement('option');
-    all.value = 'all';
-    all.textContent = 'Both (virtual desktop)';
-    select.appendChild(all);
   }
   if (!userChoosing) syncMonitorSelect(selected);
+}
+// v77-A mosaico: labels/bounds globali nel DOM + mapping punto.
+let lastPointMapping = null;
+function monitorBoundsOf(item) {
+  const b = asObject(item && item.bounds);
+  const left = finiteOrNull(b.left ?? (item && item.left)) ?? 0;
+  const top = finiteOrNull(b.top ?? (item && item.top)) ?? 0;
+  const width = finiteOrNull(b.width ?? (item && item.width)) ?? 0;
+  const height = finiteOrNull(b.height ?? (item && item.height)) ?? 0;
+  return {left, top, width, height,
+          right:left + width, bottom:top + height};
+}
+function renderMonitorMosaic(serverMosaic) {
+  const box = $('monitorMosaic');
+  if (!box) return;
+  const entries = availableMonitors.map(item => {
+    const number = fmtText(item && (item.number ?? item.id), '');
+    return {number, value:number,
+      label: fmtText(item && item.label, 'Monitor ' + number),
+      device_name: deviceNameOf(item || {}),
+      primary: Boolean(item && item.primary),
+      bounds: monitorBoundsOf(item)};
+  }).filter(item => item.number);
+  let virtual = null;
+  if (entries.length) {
+    const left = Math.min(...entries.map(e => e.bounds.left));
+    const top = Math.min(...entries.map(e => e.bounds.top));
+    const right = Math.max(...entries.map(e => e.bounds.right));
+    const bottom = Math.max(...entries.map(e => e.bounds.bottom));
+    virtual = {left, top, width:right - left, height:bottom - top,
+               right, bottom};
+  }
+  const state = {view:String(monitor), mosaic:monitor === 'all',
+    is_mosaic:monitor === 'all', default_view:'all',
+    default_is_mosaic:true, alias:'mosaic=all',
+    label:monitorLabel, monitors:entries,
+    monitor_count:entries.length, virtual_bounds:virtual,
+    view_bounds:{left:screenInfo.left, top:screenInfo.top,
+                 width:screenInfo.width, height:screenInfo.height},
+    coordinate_space:'virtual_screen_pixels',
+    mapping:'absolute = view_origin + view_xy; ' +
+            'monitor = screen containing absolute',
+    server: asObject(serverMosaic)};
+  box.dataset.view = String(monitor);
+  box.dataset.mosaic = String(monitor === 'all');
+  box.dataset.monitorCount = String(entries.length);
+  const labels = $('monitorMosaicLabels');
+  if (labels) labels.textContent = entries.map(e =>
+    `${e.label}${e.primary ? ' (primary)' : ''} ` +
+    `[${e.bounds.left},${e.bounds.top} ${e.bounds.width}x${e.bounds.height}]`
+  ).join(' · ') || 'monitors not detected yet';
+  const json = $('monitorMosaicJson');
+  if (json) json.textContent = JSON.stringify(state);
+  return state;
+}
+function pointMappingFor(x, y) {
+  // Vista -> assoluto globale -> monitor proprietario (o zona morta).
+  const absolute_x = screenInfo.left + x;
+  const absolute_y = screenInfo.top + y;
+  const owner = availableMonitors.find(item => {
+    const b = monitorBoundsOf(item);
+    return b.width && absolute_x >= b.left && absolute_x < b.right &&
+           absolute_y >= b.top && absolute_y < b.bottom;
+  });
+  const mapping = {view:String(monitor), mosaic:monitor === 'all',
+    view_x:x, view_y:y, absolute_x, absolute_y,
+    coordinate_space:'virtual_screen_pixels',
+    monitor_number: owner
+      ? fmtText(owner.number ?? owner.id, '') : null,
+    monitor_label: owner
+      ? fmtText(owner.label, 'Monitor ' + (owner.number ?? '')) : null,
+    monitor_bounds: owner ? monitorBoundsOf(owner) : null,
+    inside_monitor: Boolean(owner),
+    monitors_known: availableMonitors.length > 0};
+  lastPointMapping = mapping;
+  const el = $('pointMappingJson');
+  if (el) el.textContent = JSON.stringify(mapping);
+  return mapping;
 }
 function scheduleGeometryRetry(requestedMonitor) {
   // Retry con backoff: azzera geometryStale solo una risposta del
@@ -2939,7 +3132,7 @@ function resetViewStateForMonitorChange() {
   menuOmittedCount = 0; semanticOutsideCount = 0;
   menuOverlayInvalidatedAt = 0; menuOverlayInvalidatedReason = '';
   if (typeof lockedTypeTarget !== 'undefined' && lockedTypeTarget) {
-    // v76: monitor switch/shared-tab adoption preserves the exact
+    // v77: monitor switch/shared-tab adoption preserves the exact
     // target identity; it is re-verified before any typing.
     typeTargetBlockedReason = 'monitor changed; target preserved';
   }
@@ -3018,10 +3211,11 @@ async function switchMonitorNow(next, seq = switchEnqueueSeq) {
   const result = asObject(asObject(data).result || data);
   monitor = fmtText(result.selected_monitor || result.monitor, String(next));
   monitorLabel = fmtText(result.monitor_label, '') ||
-    (monitor === 'all' ? 'Both (virtual desktop)' : 'Monitor ' + monitor);
+    (monitor === 'all' ? 'All screens (mosaic)' : 'Monitor ' + monitor);
   persistMonitor(monitor);
   populateMonitors(result.monitors || availableMonitors, monitor);
   syncMonitorSelect(monitor);
+  renderMonitorMosaic(result.mosaic);
   syncCropState(null); // lo switch azzera il crop lato server
   resetViewStateForMonitorChange();
   setGeometryStale('monitor switch in progress');
@@ -4807,7 +5001,7 @@ let streamSeq = 0, lastStreamRestartAt = 0, streamMonitor = '';
 function startStream(force) {
   if (streamPaused) return; // in pausa resta l'ultimo frame congelato
   const wanted = String(monitor);
-  // v76: reconnect in place only. Repeated status/visibility calls
+  // v77: reconnect in place only. Repeated status/visibility calls
   // for the same live monitor must not churn the MJPEG <img> (that
   // looked like the tab/page reloading). Force is reserved for a
   // real stream error/stall/monitor change.
@@ -4822,7 +5016,7 @@ function startStream(force) {
     encodeURIComponent(tabId) + '&t=' + Date.now() + '-' + streamSeq;
 }
 function reconnectInPlace(reason) {
-  // v76: agent/stream/session hiccup != page reload. Refresh the
+  // v77: agent/stream/session hiccup != page reload. Refresh the
   // stream and state inside this same tab/document.
   if (streamRetryTimer) {
     clearTimeout(streamRetryTimer); streamRetryTimer = null;
@@ -4891,7 +5085,7 @@ async function loadStatusNow() {
   if (serverVersion && serverVersion !== PAGE_VERSION) {
     showError(`Agent ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent's black window and restart START.bat from the folder ${PAGE_VERSION}.`);
   } else if (!serverVersion) {
-    showError('Agent without a version (old process): close its black window and restart START.bat v76.');
+    showError('Agent without a version (old process): close its black window and restart START.bat v80.');
   } else if (serverDiskMismatch) {
     showError('Files on disk differ from the running process: restart START.bat (extracted over a live agent).');
   }
@@ -4910,7 +5104,7 @@ async function loadStatusNow() {
   if (Array.isArray(data.monitors)) populateMonitors(data.monitors, monitor);
   if (!firstStatusDone) {
     firstStatusDone = true;
-    // v76 refresh/multi-tab: the server session is authoritative.
+    // v77 refresh/multi-tab: the server session is authoritative.
     // A stale saved monitor in this tab must never switch the
     // shared screen away from the other tabs on refresh/reopen.
     if (serverMonitor) {
@@ -4946,6 +5140,11 @@ async function loadStatusNow() {
     monitorLabel = fmtText(data.monitor_label, monitorLabel);
   }
   populateMonitors(data.monitors || availableMonitors, monitor);
+  renderMonitorMosaic(data.mosaic);
+  if (data.read_before_act) {
+    const el = $('readBeforeActJson');
+    if (el) el.textContent = JSON.stringify(data.read_before_act);
+  }
   inputEnabled = Boolean(data.input_enabled);
   syncPhysicalState(data);
   syncMonitorSelect(monitor);
@@ -4974,6 +5173,9 @@ function mapPoint(event) {
   const x = Math.round((px - view.offsetX) / view.scale);
   const y = Math.round((py - view.offsetY) / view.scale);
   if (x < 0 || y < 0 || x >= screenInfo.width || y >= screenInfo.height) return null;
+  // Mapping globale in lastPointMapping/DOM; il punto resta
+  // {x,y} vista come da contratto esistente.
+  if (typeof pointMappingFor === 'function') pointMappingFor(x, y);
   return {x, y};
 }
 function buttonName(event) {
@@ -5009,6 +5211,122 @@ function resetPointerState() {
   activePointer = null;
   dragging = false;
 }
+
+// Momentary lens: default is the two-monitor mosaic, but a chosen
+// single monitor is equally valid. Shift+click zooms native around
+// that point only for the click; dezoom (next click, Esc, or
+// Shift+click again) restores the exact previous view.
+function applyPreviousView(input) {
+  const raw = asObject(input);
+  const restored = asObject(raw.lens_return || raw.restored_state ||
+                            raw.previous_state || raw);
+  const fallback = asObject(lensReturnState);
+  const restoredMonitor = fmtText(
+    restored.selected_monitor ?? restored.return_monitor ??
+    restored.previous_monitor ?? restored.monitor ??
+    fallback.selected_monitor ?? fallback.return_monitor ??
+    fallback.previous_monitor ?? fallback.monitor, String(monitor));
+  const restoredRegion = restored.capture_region !== undefined
+    ? restored.capture_region
+    : (fallback.capture_region !== undefined
+       ? fallback.capture_region : null);
+  monitor = String(restoredMonitor || 'all');
+  monitorLabel = monitor === 'all'
+    ? 'All screens (mosaic)' : 'Monitor ' + monitor;
+  persistMonitor(monitor);
+  populateMonitors(availableMonitors, monitor);
+  syncMonitorSelect(monitor);
+  renderMonitorMosaic();
+  syncCropState(restoredRegion || null);
+  lensReturnState = null;
+  screenImg.alt = monitorLabel;
+  setGeometryStale('returning to previous view');
+  startStream(true);
+  loadScreenInfo(monitor).catch(() => {});
+  setTimeout(() => refreshSemantic(true).catch(() => {}), 250);
+  setStatus();
+  return {monitor, selected_monitor:monitor,
+          return_view:monitor === 'all' ? 'mosaic' : 'monitor:' + monitor,
+          capture_region:restoredRegion || null};
+}
+function applyMosaicView() {
+  return applyPreviousView({monitor:'all', capture_region:null});
+}
+async function returnToPreviousView(reason='lens') {
+  if (lensReturnInFlight) return;
+  lensReturnInFlight = true;
+  const localReturn = lensReturnState;
+  try {
+    const data = await postAction({action:'capture_region', clear:true,
+      monitor:String((localReturn &&
+        (localReturn.return_monitor || localReturn.monitor)) || monitor),
+      return_to_previous_view:true, dezoom:true, reason});
+    const result = asObject(asObject(data).result || data);
+    applyPreviousView(result.lens_return || result);
+  } catch (error) {
+    // Server may already have restored it; never fall back to mosaic
+    // when the exact previous view was a single monitor.
+    applyPreviousView(localReturn || {monitor, capture_region:null});
+  } finally {
+    lensReturnInFlight = false;
+  }
+}
+function returnToMosaicView(reason='lens') {
+  return returnToPreviousView(reason);
+}
+async function openTransientLens(point) {
+  const mapping = lastPointMapping || pointMappingFor(point.x, point.y);
+  let bounds = mapping && mapping.monitor_bounds;
+  let owner = mapping && mapping.monitor_number;
+  if ((!bounds || !owner) && screenInfo.width && screenInfo.height) {
+    // Monitor list unavailable (simulation/some Linux): the frame
+    // bounds are the honest owner geometry for the lens.
+    bounds = {left:screenInfo.left, top:screenInfo.top,
+      width:screenInfo.width, height:screenInfo.height,
+      right:screenInfo.left + screenInfo.width,
+      bottom:screenInfo.top + screenInfo.height};
+    owner = monitor === 'all' ? '1' : String(monitor);
+    mapping.absolute_x = screenInfo.left + point.x;
+    mapping.absolute_y = screenInfo.top + point.y;
+    mapping.inside_monitor = true;
+  }
+  if (!bounds || !owner || !mapping.inside_monitor) {
+    showError('Lens: that point is on no screen; no zoom, no input sent');
+    return;
+  }
+  const width = Math.min(960, bounds.width);
+  const height = Math.min(540, bounds.height);
+  const x = Math.max(bounds.left, Math.min(
+    bounds.right - width, mapping.absolute_x - Math.floor(width / 2)));
+  const y = Math.max(bounds.top, Math.min(
+    bounds.bottom - height, mapping.absolute_y - Math.floor(height / 2)));
+  if (!transientLensActive) {
+    lensReturnState = {
+      monitor:String(monitor), selected_monitor:String(monitor),
+      return_monitor:String(monitor), previous_monitor:String(monitor),
+      return_view:monitor === 'all' ? 'mosaic' : 'monitor:' + monitor,
+      previous_view:monitor === 'all' ? 'mosaic' : 'monitor:' + monitor,
+      capture_region:screenInfo.cropRegion || null};
+  }
+  try {
+    const data = await postAction({action:'capture_region',
+      monitor:String(owner), region:{x, y, width, height},
+      transient_lens:true, return_to_previous_view:true});
+    const result = asObject(asObject(data).result || data);
+    syncCropState({...asObject(result.capture_region || result.region),
+      bound_monitor:String(owner), transient_lens:true,
+      return_to_previous_view:true});
+    setGeometryStale('momentary lens opening');
+    startStream(true);
+    await loadScreenInfo(monitor).catch(() => {});
+    refreshSemantic(true).catch(() => {});
+    setStatus();
+  } catch (error) { showError(error.message); }
+}
+function finishLensAfter(promise) {
+  if (!transientLensActive || !promise || !promise.finally) return promise;
+  return promise.finally(() => returnToPreviousView('lens_click'));
+}
 stage.addEventListener('contextmenu', event => event.preventDefault());
 function isSemanticTarget(event) {
   return Boolean(event.target.closest && event.target.closest('#semantic button, #moveHere'));
@@ -5028,11 +5346,27 @@ stage.addEventListener('pointerdown', event => {
     return; // Alt+clic overlay: seleziona soltanto, mai context_menu
   }
   if (isSemanticTarget(event) && event.button === 0 && !nextRightClick &&
-      !event.ctrlKey) return; // sinistro = pulsante semantico
+      !event.ctrlKey && !event.shiftKey) return; // sinistro = pulsante semantico; Shift+click = lente
   const point = mapPoint(event);
   if (!point) return;
+  if (monitor === 'all' && lastPointMapping &&
+      lastPointMapping.monitors_known &&
+      !lastPointMapping.inside_monitor) {
+    // Zona morta del mosaico: nessuno schermo li', niente input.
+    showError('Mosaic dead zone: that point is on no screen ' +
+      `(${lastPointMapping.absolute_x},${lastPointMapping.absolute_y}); no input sent`);
+    return;
+  }
   moveMuseCursor(point, 'mouse');
   lastPoint = point;
+  if (event.shiftKey && event.button === 0 && !event.altKey &&
+      !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    if (!onboardingOpen) keys.focus({preventScroll:true});
+    if (transientLensActive) returnToPreviousView('lens_toggle');
+    else openTransientLens(point);
+    return;
+  }
   if (!physicalArmed && event.button !== undefined) {
     // v59 primario diretto invisibile: gesto sull'immagine ->
     // direct_click/drag server (hit-test UIA/Win32), mouse utente
@@ -5052,8 +5386,8 @@ stage.addEventListener('pointerdown', event => {
     dragging = true;
     if (directButton === 'right') {
       activePointer.suppressUp = true;
-      send({action:'direct_click', button:'right',
-        x:point.x, y:point.y, monitor});
+      finishLensAfter(send({action:'direct_click', button:'right',
+        x:point.x, y:point.y, monitor})).catch(() => {});
       setTimeout(() => refreshSemantic(true).catch(() => {}), 500);
     }
     return;
@@ -5137,13 +5471,13 @@ function endPointer(event) {
     resetPointerState();
     nextRightClick = false;
     if (dist > 8) {
-      send({action:'direct_drag', button:directButton,
+      finishLensAfter(send({action:'direct_drag', button:directButton,
         x:start.x, y:start.y, x2:point.x, y2:point.y,
-        monitor:active.monitor || monitor});
+        monitor:active.monitor || monitor})).catch(() => {});
     } else {
-      send({action:'direct_click', button:directButton,
+      finishLensAfter(send({action:'direct_click', button:directButton,
         double:detail === 2, x:point.x, y:point.y,
-        monitor:active.monitor || monitor});
+        monitor:active.monitor || monitor})).catch(() => {});
     }
     setTimeout(() => refreshSemantic(true).catch(() => {}), 300);
     return;
@@ -5161,8 +5495,9 @@ function endPointer(event) {
         Math.hypot(pending.x-clickPoint.x,
                    pending.y-clickPoint.y) <= 8))) {
       cancelPendingPhysicalClick();
-      send({action:'double_click', button:'left',
-        x:clickPoint.x, y:clickPoint.y, monitor:clickMonitor});
+      finishLensAfter(send({action:'double_click', button:'left',
+        x:clickPoint.x, y:clickPoint.y, monitor:clickMonitor}))
+        .catch(() => {});
     } else if (button === 'left') {
       cancelPendingPhysicalClick();
       const nextPending = {x:clickPoint.x, y:clickPoint.y,
@@ -5170,13 +5505,14 @@ function endPointer(event) {
       nextPending.timer = setTimeout(() => {
         if (pendingPhysicalClick !== nextPending) return;
         pendingPhysicalClick = null;
-        send({action:'click', button:'left', x:nextPending.x,
-          y:nextPending.y, monitor:nextPending.monitor});
+        finishLensAfter(send({action:'click', button:'left',
+          x:nextPending.x, y:nextPending.y,
+          monitor:nextPending.monitor})).catch(() => {});
       }, 300);
       pendingPhysicalClick = nextPending;
     } else {
-      send({action:'click', button, x:clickPoint.x, y:clickPoint.y,
-        monitor:clickMonitor});
+      finishLensAfter(send({action:'click', button, x:clickPoint.x,
+        y:clickPoint.y, monitor:clickMonitor})).catch(() => {});
       setTimeout(() => refreshSemantic(true).catch(() => {}), 500);
       setTimeout(() => refreshSemantic(true).catch(() => {}), 1100);
     }
@@ -5515,7 +5851,7 @@ function isLocalKeyboardTarget(event) {
       target.closest('#workspace button, #onboarding button')) return true;
   return false;
 }
-// v76 NO AUTO-RELOAD guard. The control document must never
+// v77 NO AUTO-RELOAD guard. The control document must never
 // navigate/reload itself: stream/session recovery is in place.
 // Browser reload shortcuts are swallowed in local fields/panels
 // (on the remote stage they are sent to the PC target instead);
@@ -5571,7 +5907,7 @@ window.addEventListener('mousedown', event => {
 }, true);
 // Deliberately NO beforeunload handler/prompt: state is persisted
 // on pagehide, manual refresh recovers it, tab X closes at once.
-// v76 multi-tab adoption in place: monitor/target changes made in
+// v77 multi-tab adoption in place: monitor/target changes made in
 // another tab of the same session arrive via storage/Broadcast
 // and are applied without reloading this document.
 function adoptSharedState(state, source) {
@@ -5692,6 +6028,11 @@ window.addEventListener('keydown', event => {
       event.preventDefault(); event.stopPropagation();
       if (!event.repeat) setCompact(true);
     }
+    return;
+  }
+  if (event.key === 'Escape' && transientLensActive) {
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) returnToPreviousView('lens_escape');
     return;
   }
   if (event.key === 'F2') {
@@ -6005,7 +6346,7 @@ function refreshEditorLabel() {
 // salvati a ogni modifica/caricamento, ripristinati al reload.
 // Prima la bozza veniva scritta su pagehide e mai riletta: reload
 // = editor vuoto o restored-unknown senza sorgente.
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v76';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v80';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48',
   'muse-editor-draft'];
 const EDITOR_DRAFT_LEGACY_KEY = EDITOR_DRAFT_LEGACY_KEYS[0];
@@ -6591,7 +6932,7 @@ renderCmdTemplates();
 $('wsToggleOverlay').addEventListener('click', event => {
   overlayEnabled = !overlayEnabled;
   if (!overlayEnabled) collapseOverlayStacks();
-  safeStorage.set('localStorage', 'muse-control-overlay-v76',
+  safeStorage.set('localStorage', 'muse-control-overlay-v80',
     overlayEnabled ? '1' : '0');
   event.target.setAttribute('aria-pressed', String(overlayEnabled));
   // Stato derivato subito: niente status "overlay nascosto" stale
@@ -9435,6 +9776,18 @@ $('wsSwitchMonitor').addEventListener('click', () => {
   }
   switchMonitor(wanted).catch(error => showError(error.message));
 });
+$('dotMonitor').addEventListener('change', () => {
+  const wanted = $('dotMonitor').value;
+  if (wanted === String(monitor) && pendingMonitorValue === null) {
+    syncMonitorSelect(monitor);
+    return;
+  }
+  switchMonitor(wanted).catch(error => showError(error.message));
+});
+$('dotMonitor').addEventListener('blur', () => {
+  populateMonitors(availableMonitors, monitor);
+  syncMonitorSelect(monitor);
+});
 $('wsMonitor').addEventListener('change', () => {
   const wanted = $('wsMonitor').value;
   if (wanted === String(monitor) && pendingMonitorValue === null) {
@@ -9452,7 +9805,7 @@ $('wsMonitor').addEventListener('blur', () => {
 // v50: onboarding versionato. Il "non mostrare più" <=v48 NON
 // viene ereditato (guida/default vecchi non sopprimono la v50):
 // chiavi legacy rimosse, seen/never solo v50.
-const ONBOARDING_KEY = 'muse-control-onboarding-v76';
+const ONBOARDING_KEY = 'muse-control-onboarding-v80';
 const ONBOARDING_LEGACY_KEYS = ['muse-control-onboarding-v48',
   'muse-control-onboarding', 'muse-control-onboarding-v29'];
 ONBOARDING_LEGACY_KEYS.forEach(key => {
@@ -9496,6 +9849,7 @@ $('onboardingNever').addEventListener('click', () => closeOnboarding(true));
 // bloccano a vicenda; il primo status valido applica il monitor salvato.
 (function init() {
   syncPhysicalState({physical_armed:false, input_enabled:false});
+  renderMonitorMosaic(); // v77-A labels/bounds DOM da subito
   renderTypeTargetIndicator();
   syncSemanticFieldSelect();
   syncWindowSelect();

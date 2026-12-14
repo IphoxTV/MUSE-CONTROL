@@ -98,7 +98,7 @@ import struct
 import subprocess
 import sys
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -128,7 +128,7 @@ __all__ = [
     "unpack_mapped_rows",
     "handle_request",
     "list_monitors",
-    "normalize_monitor",
+    "normalize_monitor", "MOSAIC_ALIASES",
     "parse_region",
     "scaled_dimensions",
     "stitch_bgra",
@@ -653,9 +653,16 @@ class CaptureResult:
 # Helper puri (testabili su Linux)
 # ---------------------------------------------------------------------------
 
+#: v77-A: alias della vista mosaico (tutti gli schermi, coordinate
+#: globali virtual-screen). ``mosaic``/``mosaico`` = ``all`` ovunque:
+#: CLI, azione switch_monitor, stream, screenshot, command args.
+MOSAIC_ALIASES = {"all", "tutti", "both", "mosaic", "mosaico",
+                  "virtual", "virtual-desktop", "desktop"}
+
+
 def normalize_monitor(monitor: Any) -> str:
     value = str(monitor if monitor is not None else "1").strip().lower()
-    if value in {"all", "tutti", "both"}:
+    if value in MOSAIC_ALIASES:
         return "all"
     if value in {"primary", "principale"}:
         return "primary"
@@ -743,7 +750,7 @@ class DxgiError(CaptureError):
         super().__init__(message, code="dxgi_error", phase=phase, hresult=hr)
 
 
-def unpack_mapped_rows(buffer: bytes, width: int, height: int,
+def unpack_mapped_rows(buffer: Any, width: int, height: int,
                        row_pitch: int) -> bytes:
     """Righe BGRA da una staging texture mappata, con pitch validato.
 
@@ -765,12 +772,38 @@ def unpack_mapped_rows(buffer: bytes, width: int, height: int,
             f"buffer mappato corto: {len(buffer)} < {needed}",
             "dxgi_error", phase="Map")
     if row_pitch == row:
-        return bytes(buffer[:row * height])
+        # Zero-copy quando il buffer e' gia' esattamente il frame
+        # (bytes immutabili: restituire lo stesso oggetto e' sicuro).
+        # Viste/bytearray invece vanno materializzati: il chiamante
+        # DXGI smappa la texture subito dopo.
+        if isinstance(buffer, bytes) and len(buffer) == row * height:
+            return buffer
+        return bytes(memoryview(buffer)[:row * height])
+    # Righe via memoryview: niente bytes temporanei per riga.
+    view = memoryview(buffer)
     out = bytearray(row * height)
     for i in range(height):
         src = i * row_pitch
-        out[i * row:(i + 1) * row] = buffer[src:src + row]
+        out[i * row:(i + 1) * row] = view[src:src + row]
     return bytes(out)
+
+
+def _crop_bgra_mutable(data: Any, width: int, height: int,
+                       rel: Region) -> bytearray:
+    """Crop in un bytearray nuovo (validato): la pipeline vi compone
+    il cursore in place senza copiare prima l'intero frame."""
+    if len(data) != width * height * 4:
+        raise CaptureError("buffer BGRA con dimensione incoerente", "bad_frame")
+    if rel.x < 0 or rel.y < 0 or rel.right > width or rel.bottom > height:
+        raise CaptureError("crop fuori dal frame", "bad_region")
+    row = rel.width * 4
+    start = rel.x * 4
+    view = memoryview(data)
+    out = bytearray(row * rel.height)
+    for i in range(rel.height):
+        src = ((rel.y + i) * width) * 4 + start
+        out[i * row:(i + 1) * row] = view[src:src + row]
+    return out
 
 
 def crop_bgra(data: bytes, width: int, height: int, rel: Region) -> bytes:
@@ -780,14 +813,31 @@ def crop_bgra(data: bytes, width: int, height: int, rel: Region) -> bytes:
     if rel.x < 0 or rel.y < 0 or rel.right > width or rel.bottom > height:
         raise CaptureError("crop fuori dal frame", "bad_region")
     if rel.x == 0 and rel.y == 0 and rel.width == width and rel.height == height:
-        return bytes(data)
-    row = rel.width * 4
-    start = rel.x * 4
-    out = bytearray(row * rel.height)
-    for i in range(rel.height):
-        src = ((rel.y + i) * width) * 4 + start
-        out[i * row:(i + 1) * row] = data[src:src + row]
-    return bytes(out)
+        # Frame intero: zero-copy esplicito per bytes immutabili.
+        return data if isinstance(data, bytes) else bytes(data)
+    return bytes(_crop_bgra_mutable(data, width, height, rel))
+
+
+def _sprite_would_draw(sprite: CursorSprite, origin_x: int, origin_y: int,
+                       width: int, height: int) -> bool:
+    """True se composite_cursor disegnerebbe almeno un pixel nel rettangolo.
+
+    Serve a preservare il flag cursor_drawn (riferito all'intero frame)
+    senza copiare il frame quando il cursore e' fuori dalla vista.
+    """
+    x0, y0 = max(0, origin_x), max(0, origin_y)
+    x1 = min(width, origin_x + sprite.width)
+    y1 = min(height, origin_y + sprite.height)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    if sprite.kind == "mono":
+        return True
+    pixels = sprite.pixels
+    for dy in range(y0, y1):
+        src = ((dy - origin_y) * sprite.width + (x0 - origin_x)) * 4
+        if any(pixels[src + 3:src + (x1 - x0) * 4:4]):
+            return True
+    return False
 
 
 def composite_cursor(
@@ -798,43 +848,65 @@ def composite_cursor(
 
     Ritorna True se almeno un pixel e' stato disegnato. Clipping completo:
     un cursore a cavallo del bordo viene tagliato, mai scritto fuori buffer.
+    Il rettangolo visibile e' clippato una volta sola; le righe sprite
+    interamente opache/trasparenti vanno in blocco, il resto per-pixel.
     """
     if len(frame) != width * height * 4:
         raise CaptureError("buffer BGRA con dimensione incoerente", "bad_frame")
     origin_x = pos_x - sprite.hotspot_x
     origin_y = pos_y - sprite.hotspot_y
+    x0, y0 = max(0, origin_x), max(0, origin_y)
+    x1 = min(width, origin_x + sprite.width)
+    y1 = min(height, origin_y + sprite.height)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    span = x1 - x0
     drawn = False
-    for sy in range(sprite.height):
-        dy = origin_y + sy
-        if dy < 0 or dy >= height:
-            continue
-        for sx in range(sprite.width):
-            dx = origin_x + sx
-            if dx < 0 or dx >= width:
-                continue
-            src = (sy * sprite.width + sx) * 4
-            dst = (dy * width + dx) * 4
-            if sprite.kind == "mono":
+    if sprite.kind == "mono":
+        and_mask, xor_mask = sprite.and_mask, sprite.xor_mask
+        for dy in range(y0, y1):
+            src_row = ((dy - origin_y) * sprite.width + (x0 - origin_x)) * 4
+            dst_row = (dy * width + x0) * 4
+            for k in range(span):
+                src = src_row + k * 4
+                dst = dst_row + k * 4
                 for ch in range(3):
                     frame[dst + ch] = (
-                        frame[dst + ch] & sprite.and_mask[src + ch]
-                    ) ^ sprite.xor_mask[src + ch]
+                        frame[dst + ch] & and_mask[src + ch]
+                    ) ^ xor_mask[src + ch]
                 frame[dst + 3] = 255
-                drawn = True
+            drawn = True
+        return drawn
+    pixels = sprite.pixels
+    opaque_alpha = b"\xff" * span
+    transparent_alpha = b"\x00" * span
+    for dy in range(y0, y1):
+        src_row = ((dy - origin_y) * sprite.width + (x0 - origin_x)) * 4
+        dst_row = (dy * width + x0) * 4
+        segment = pixels[src_row:src_row + span * 4]
+        alpha = segment[3::4]
+        if alpha == opaque_alpha:
+            frame[dst_row:dst_row + span * 4] = segment
+            drawn = True
+            continue
+        if alpha == transparent_alpha:
+            continue
+        for k in range(span):
+            src = src_row + k * 4
+            dst = dst_row + k * 4
+            a = pixels[src + 3]
+            if a == 0:
+                continue
+            if a == 255:
+                frame[dst:dst + 3] = pixels[src:src + 3]
             else:
-                alpha = sprite.pixels[src + 3]
-                if alpha == 0:
-                    continue
-                if alpha == 255:
-                    frame[dst:dst + 3] = sprite.pixels[src:src + 3]
-                else:
-                    inv = 255 - alpha
-                    for ch in range(3):
-                        frame[dst + ch] = (
-                            sprite.pixels[src + ch] * alpha + frame[dst + ch] * inv
-                        ) // 255
-                frame[dst + 3] = 255
-                drawn = True
+                inv = 255 - a
+                for ch in range(3):
+                    frame[dst + ch] = (
+                        pixels[src + ch] * a + frame[dst + ch] * inv
+                    ) // 255
+            frame[dst + 3] = 255
+            drawn = True
     return drawn
 
 
@@ -846,10 +918,10 @@ def stitch_bgra(
     Le zone non coperte da nessun monitor restano nere opache: e' la stessa
     semantica del VirtualScreen GDI con monitor di altezze diverse.
     """
-    canvas = bytearray(virtual.width * virtual.height * 4)
-    # Alpha opaco in blocco: il loop per-pixel costava ~1 s su 3840x1080
-    # e faceva crollare gli fps della vista Entrambi.
-    canvas[3::4] = b"\xff" * (virtual.width * virtual.height)
+    # Nero opaco in un pattern unico: allocazione+alpha in un passaggio
+    # C (misurato ~2x rispetto a bytearray(n) + canvas[3::4] = ...).
+    canvas = bytearray(b"\x00\x00\x00\xff"
+                       * (virtual.width * virtual.height))
     for data, w, h, left, top in parts:
         if len(data) != w * h * 4:
             raise CaptureError("buffer BGRA con dimensione incoerente", "bad_frame")
@@ -859,10 +931,11 @@ def stitch_bgra(
         src_x = rel.x - left
         src_y = rel.y - top
         row = rel.width * 4
+        view = memoryview(data)
         for i in range(rel.height):
             src = ((src_y + i) * w + src_x) * 4
             dst = ((rel.y - virtual.y + i) * virtual.width + (rel.x - virtual.x)) * 4
-            canvas[dst:dst + row] = data[src:src + row]
+            canvas[dst:dst + row] = view[src:src + row]
     return bytes(canvas)
 
 
@@ -879,21 +952,27 @@ def _swap_rb(data: bytes) -> bytes:
 # ---------------------------------------------------------------------------
 
 def _encode_jpeg_pillow(
-    bgra: bytes, width: int, height: int, quality: int,
+    bgra: Any, width: int, height: int, quality: int,
     out_width: int, out_height: int,
 ) -> bytes:
     from PIL import Image  # import pigro: Pillow non e' un requisito Windows
 
-    image = Image.frombytes("RGBA", (width, height), bgra, "raw", "BGRA")
+    # BGRX->RGB diretto: l'alpha del desktop non e' significativa
+    # (GDI+ usa Format32bppRgb e la ignora). Il vecchio percorso
+    # RGBA+resize+convert copiava un quarto canale, lo ridimensionava
+    # e con alpha != 255 (es. 0 da DIB GDI) alterava anche i colori
+    # nel resize alpha-pesato di Pillow. Con alpha 255 il JPEG e'
+    # byte-identico; misurato ~25% piu' veloce a 1920x1080->1600.
+    image = Image.frombytes("RGB", (width, height), bgra, "raw", "BGRX")
     if (out_width, out_height) != (width, height):
         image = image.resize((out_width, out_height), Image.LANCZOS)
     buffer = io.BytesIO()
-    image.convert("RGB").save(buffer, format="JPEG", quality=quality)
+    image.save(buffer, format="JPEG", quality=quality)
     return buffer.getvalue()
 
 
 def encode_jpeg(
-    bgra: bytes, width: int, height: int, quality: int,
+    bgra: Any, width: int, height: int, quality: int,
     max_width: Optional[int],
 ) -> tuple[bytes, int, int, str]:
     """BGRA -> JPEG in memoria. Su Windows preferisce GDI+ (niente Pillow),
@@ -921,7 +1000,13 @@ def encode_jpeg(
 
 
 def process_raw_frame(raw: RawFrame, request: CaptureRequest) -> CaptureResult:
-    """Pipeline comune: cursore -> crop regione -> downscale -> JPEG."""
+    """Pipeline comune: crop regione -> cursore nella vista -> JPEG.
+
+    Copie minime: senza crop e senza cursore visibile il buffer raw va
+    all'encoder cosi' com'e'; con crop si copia solo la regione e il
+    cursore si compone in place li' dentro; il frame intero viene
+    copiato solo se il cursore va disegnato nella vista intera.
+    """
     started = time.monotonic()
     if raw.width <= 0 or raw.height <= 0 \
             or raw.width > MAX_FRAME_DIMENSION \
@@ -933,20 +1018,10 @@ def process_raw_frame(raw: RawFrame, request: CaptureRequest) -> CaptureResult:
     if len(raw.bgra) != raw.width * raw.height * 4:
         raise CaptureError("frame con dimensione incoerente", "bad_frame")
 
-    data = raw.bgra
-    cursor_drawn = bool(raw.cursor_drawn)
-    if request.include_cursor and raw.cursor_sprite is not None \
-            and raw.cursor_position is not None:
-        mutable = bytearray(data)
-        cursor_drawn = composite_cursor(
-            mutable, raw.width, raw.height, raw.cursor_sprite,
-            raw.cursor_position[0] - raw.left,
-            raw.cursor_position[1] - raw.top,
-        ) or cursor_drawn
-        data = bytes(mutable)
-
     shown = raw.bounds
     region_applied = None
+    rel = Region(0, 0, raw.width, raw.height)
+    data: Any = raw.bgra
     if request.region is not None:
         clipped = request.region.intersect(raw.bounds)
         if clipped is None:
@@ -954,9 +1029,37 @@ def process_raw_frame(raw: RawFrame, request: CaptureRequest) -> CaptureResult:
                 "region fuori dal monitor selezionato", "bad_region")
         rel = Region(clipped.x - raw.left, clipped.y - raw.top,
                      clipped.width, clipped.height)
-        data = crop_bgra(data, raw.width, raw.height, rel)
+        data = _crop_bgra_mutable(data, raw.width, raw.height, rel)
         shown = clipped
         region_applied = clipped.as_dict()
+
+    cursor_drawn = bool(raw.cursor_drawn)
+    if request.include_cursor and raw.cursor_sprite is not None \
+            and raw.cursor_position is not None:
+        sprite = raw.cursor_sprite
+        cursor_x = raw.cursor_position[0] - raw.left
+        cursor_y = raw.cursor_position[1] - raw.top
+        origin_x = cursor_x - sprite.hotspot_x
+        origin_y = cursor_y - sprite.hotspot_y
+        overlaps_view = (
+            origin_x < rel.right and origin_x + sprite.width > rel.x
+            and origin_y < rel.bottom and origin_y + sprite.height > rel.y)
+        if overlaps_view:
+            mutable = data if isinstance(data, bytearray) \
+                else bytearray(data)
+            drawn_here = composite_cursor(
+                mutable, shown.width, shown.height, sprite,
+                cursor_x - rel.x, cursor_y - rel.y)
+            data = mutable
+            # Flag riferito all'intero frame (semantica storica): se
+            # nella vista c'erano solo pixel trasparenti ma fuori
+            # vista il cursore disegna, resta True.
+            cursor_drawn = drawn_here or cursor_drawn or _sprite_would_draw(
+                sprite, origin_x, origin_y, raw.width, raw.height)
+        else:
+            # Fuori vista: nessuna copia, flag dalla sola geometria/alpha.
+            cursor_drawn = cursor_drawn or _sprite_would_draw(
+                sprite, origin_x, origin_y, raw.width, raw.height)
 
     jpeg, out_w, out_h, encoder = encode_jpeg(
         data, shown.width, shown.height, request.quality, request.max_width)
@@ -1524,7 +1627,7 @@ def _ensure_gdiplus() -> Any:
 
 
 def _encode_jpeg_gdiplus(
-    bgra: bytes, width: int, height: int, quality: int,
+    bgra: Any, width: int, height: int, quality: int,
     out_width: int, out_height: int,
 ) -> bytes:
     _require_windows("encoder GDI+")
@@ -1537,8 +1640,13 @@ def _encode_jpeg_gdiplus(
             raise CaptureError(f"{what} status GDI+ {status}")
 
     # Il buffer deve restare vivo finche' il bitmap sorgente esiste:
-    # GdipCreateBitmapFromScan0 non copia i pixel.
-    scan0 = ctypes.create_string_buffer(bgra, len(bgra))
+    # GdipCreateBitmapFromScan0 non copia i pixel. Se bgra e' gia'
+    # scrivibile (bytearray di crop/cursore) scan0 lo vista senza
+    # copia; per bytes immutabili si copia, come prima.
+    try:
+        scan0 = (ctypes.c_char * len(bgra)).from_buffer(bgra)
+    except (TypeError, ValueError):
+        scan0 = ctypes.create_string_buffer(bytes(bgra), len(bgra))
     source = ctypes.c_void_p()
     scaled = ctypes.c_void_p()
     graphics = ctypes.c_void_p()
@@ -2452,9 +2560,19 @@ class _DxgiSession:
                         f"row pitch DXGI non plausibile: {pitch} "
                         f"per riga da {width * 4}",
                         "dxgi_error", phase="Map")
-                raw = ctypes.string_at(
-                    mapped.data, pitch * (height - 1) + width * 4)
-                data = unpack_mapped_rows(raw, width, height, pitch)
+                # Vista sulla memoria mappata, niente string_at
+                # intermedio: unpack copia solo le righe utili in
+                # bytes owned (con pitch padding si risparmia una
+                # copia dell'intero frame). La vista muore qui,
+                # prima dell'Unmap nel finally.
+                needed = pitch * (height - 1) + width * 4
+                mapped_view = (ctypes.c_char * needed).from_address(
+                    int(mapped.data))
+                try:
+                    data = unpack_mapped_rows(
+                        memoryview(mapped_view), width, height, pitch)
+                finally:
+                    del mapped_view
             finally:
                 # Unmap e' void.
                 _com_call_void(self._context, VTABLE["context_unmap"],
@@ -2579,7 +2697,14 @@ class WorkerState:
         self.dxgi_active = False
         self.last_engine: Optional[str] = None
         self.last_error: Optional[str] = None
-        self._processed_cache: dict[tuple, CaptureResult] = {}
+        # Cache JPEG processati LRU limitata: stream + crop + screenshot
+        # + secondo monitor si alternano senza buttarsi fuori a vicenda
+        # (prima una sola voce). _processed_b64_cache tiene la stringa
+        # base64 per la pipe: su desktop statico non si ri-codifica lo
+        # stesso JPEG a ogni frame. Evizione sempre in coppia.
+        self._processed_cache: OrderedDict[tuple, CaptureResult] = \
+            OrderedDict()
+        self._processed_b64_cache: OrderedDict[tuple, str] = OrderedDict()
 
     def close(self) -> None:
         self.close_sessions()
@@ -2589,6 +2714,36 @@ class WorkerState:
             session.close()
         self._sessions.clear()
         self._processed_cache.clear()
+        self._processed_b64_cache.clear()
+
+    # -- cache JPEG processati (LRU, vedi __init__) --------------------
+    _PROCESSED_CACHE_MAX = 4
+
+    def _processed_cache_get(
+            self, key: tuple) -> Optional[tuple[CaptureResult, str]]:
+        result = self._processed_cache.get(key)
+        if result is None:
+            return None
+        self._processed_cache.move_to_end(key)
+        encoded = self._processed_b64_cache.get(key)
+        if encoded is None:
+            encoded = base64.b64encode(result.jpeg).decode("ascii")
+            self._processed_b64_cache[key] = encoded
+        else:
+            self._processed_b64_cache.move_to_end(key)
+        return result, encoded
+
+    def _processed_cache_put(self, key: tuple,
+                             result: CaptureResult) -> str:
+        encoded = base64.b64encode(result.jpeg).decode("ascii")
+        self._processed_cache[key] = result
+        self._processed_cache.move_to_end(key)
+        self._processed_b64_cache[key] = encoded
+        self._processed_b64_cache.move_to_end(key)
+        while len(self._processed_cache) > self._PROCESSED_CACHE_MAX:
+            evicted, _ = self._processed_cache.popitem(last=False)
+            self._processed_b64_cache.pop(evicted, None)
+        return encoded
 
     def capture_raw(self, request: CaptureRequest) -> RawFrame:
         if self._raw_provider is not None:
@@ -2892,8 +3047,9 @@ def handle_request(
                          request.include_cursor,
                          bool(request.force_fresh))
             if raw.frame_cached:
-                cached = state._processed_cache.get(cache_key)
-                if cached is not None:
+                hit = state._processed_cache_get(cache_key)
+                if hit is not None:
+                    cached, cached_b64 = hit
                     now = time.monotonic()
                     present_age_ms = round(
                         max(0.0, now - raw.presented_at) * 1000, 2)
@@ -2935,19 +3091,20 @@ def handle_request(
                             (now - started) * 1000, 2)})
                     return respond({
                         "ok": True,
-                        "image_base64": base64.b64encode(
-                            cached.jpeg).decode("ascii"),
+                        "image_base64": cached_b64,
                         "info": info})
         result = process_raw_frame(raw, request)
         result.info["jpeg_cached"] = False
         if cache_key is not None:
             # Anche il frame fresco si memorizza: la prossima richiesta
-            # cached con la stessa chiave riusa questo JPEG.
-            state._processed_cache = {cache_key: result}
+            # cached con la stessa chiave riusa JPEG e base64.
+            encoded = state._processed_cache_put(cache_key, result)
+        else:
+            encoded = base64.b64encode(result.jpeg).decode("ascii")
         result.info["capture_mode"] = "worker"
         return respond({
             "ok": True,
-            "image_base64": base64.b64encode(result.jpeg).decode("ascii"),
+            "image_base64": encoded,
             "info": result.info,
         })
     except CaptureError as exc:

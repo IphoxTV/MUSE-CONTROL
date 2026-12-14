@@ -716,16 +716,22 @@ def _backend_pillow(data: bytes, t: _Transform,
                             for i in (1, 3, 5))
                 canvas = Image.new("RGB", t.canvas, rgb)
                 owned.append(canvas)
-                converted = image.convert("RGB")
-                owned.append(converted)
+                converted = (image if image.mode == "RGB"
+                             else image.convert("RGB"))
+                if converted is not image:
+                    owned.append(converted)
                 canvas.paste(converted,
                              ((t.canvas[0] - image.width) // 2,
                               (t.canvas[1] - image.height) // 2))
                 image = canvas
             buffer = io.BytesIO()
             if t.output_format == "jpeg":
-                rgb_image = image.convert("RGB")
-                owned.append(rgb_image)
+                # convert("RGB") su un'immagine gia' RGB la copia:
+                # canvas e sorgenti JPEG sono gia' RGB.
+                rgb_image = (image if image.mode == "RGB"
+                             else image.convert("RGB"))
+                if rgb_image is not image:
+                    owned.append(rgb_image)
                 rgb_image.save(buffer, "JPEG", quality=t.quality,
                                optimize=True)
             else:
@@ -760,6 +766,10 @@ def _available_backends() -> list[str]:
 def media_capabilities() -> dict[str, Any]:
     """Cosa può fare davvero questa macchina, senza promesse."""
     backends = _available_backends()
+    # Probe una sola volta per chiamata: shutil.which() ripete stat su
+    # PATH a ogni invocazione e qui veniva chiamato 3 volte.
+    powershell_exe, powershell_kind = _powershell_executable()
+    magick_exe = _magick_executable()
     return {
         "platform": platform.system(),
         "backends": backends,
@@ -777,9 +787,9 @@ def media_capabilities() -> dict[str, Any]:
                                else "non disponibile su questa piattaforma"),
         "audio_meter_source": "wasapi" if platform.system() == "Windows"
         else None,
-        "powershell": _powershell_executable()[0],
-        "powershell_kind": _powershell_executable()[1],
-        "imagemagick_executable": _magick_executable(),
+        "powershell": powershell_exe,
+        "powershell_kind": powershell_kind,
+        "imagemagick_executable": magick_exe,
         "audio_scale": AUDIO_SCALE,
         "audio_device": None,  # noto solo alla lettura (audio_level)
         "max_input_bytes": MAX_INPUT_BYTES,
@@ -801,9 +811,13 @@ TRANSFORM_DEADLINE_SECONDS = 90.0
 def _run_transform(data: bytes, transform: _Transform, action: str,
                    backend: str = "auto",
                    prefer_lossless: bool = False,
-                   deadline_seconds: float = TRANSFORM_DEADLINE_SECONDS
+                   deadline_seconds: float = TRANSFORM_DEADLINE_SECONDS,
+                   _source: dict[str, Any] | None = None
                    ) -> MediaResult:
-    source = inspect_image(data)
+    # _source: inspect gia' fatto dal chiamante sullo stesso data
+    # (crop/zoom/resize/social): riusarlo evita un secondo sha256
+    # dell'intero input. Solo lettura, mai mutato qui.
+    source = _source if _source is not None else inspect_image(data)
     width = source.get("display_width") or 0
     height = source.get("display_height") or 0
     if not width or not height:
@@ -946,7 +960,7 @@ def crop_jpeg(data: bytes, box: Sequence[float], *,
         crop=pixel_box, resize=resize,
         quality=_validate_quality(quality),
         output_format=_validate_format(output_format)),
-        "crop", backend, prefer_lossless)
+        "crop", backend, prefer_lossless, _source=source)
 
 
 def zoom_jpeg(data: bytes, *, center: Sequence[float] = (0.5, 0.5),
@@ -985,7 +999,8 @@ def zoom_jpeg(data: bytes, *, center: Sequence[float] = (0.5, 0.5),
     result = _run_transform(data, _Transform(
         crop=(left, top, left + crop_w, top + crop_h), resize=resize,
         quality=_validate_quality(quality),
-        output_format=_validate_format(output_format)), "zoom", backend)
+        output_format=_validate_format(output_format)), "zoom", backend,
+        _source=source)
     result.info["zoom_factor"] = factor
     # Fattore reale dopo clamp ai bordi/dimensioni minime: può differire.
     result.info["zoom_factor_effective"] = round(
@@ -1038,7 +1053,8 @@ def resize_image(data: bytes, *, width: int | None = None,
                   max(1, int(target[1] * scale)))
     result = _run_transform(data, _Transform(
         resize=target, quality=_validate_quality(quality),
-        output_format=_validate_format(output_format)), "resize", backend)
+        output_format=_validate_format(output_format)), "resize", backend,
+        _source=source)
     result.info["resize_requested"] = {
         "width": width, "height": height,
         "max_dimension": max_dimension, "allow_upscale": bool(allow_upscale)}
@@ -1101,7 +1117,8 @@ def social_export(data: bytes, preset: str = "instagram_portrait", *,
         upscale = scale
     transform.quality = _validate_quality(quality)
     transform.output_format = _validate_format(output_format)
-    result = _run_transform(data, transform, "social_export", backend)
+    result = _run_transform(data, transform, "social_export", backend,
+                            _source=source)
     crop_box = result.info.get("crop_box")
     result.info.update({
         "center_requested": [center_x, center_y],

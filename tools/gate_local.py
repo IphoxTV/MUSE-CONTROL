@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local gate MUSE//CONTROL v76 (no GitHub Actions).
+"""Local gate MUSE//CONTROL v80 (no GitHub Actions).
 
 Runtime-generated PowerShell payload dump + real local pwsh parser
 (or powershell.exe 5.1 on Windows) + full per-file suite + compile

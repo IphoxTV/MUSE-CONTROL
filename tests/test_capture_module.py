@@ -251,7 +251,7 @@ class CapabilitiesTest(unittest.TestCase):
         self.assertNotIn("Tailscale", source)
         # Nessuna scrittura file: niente open(...,'w'), niente save su path.
         self.assertNotIn(".save(", source.replace(
-            'image.convert("RGB").save(buffer', ""))
+            'image.save(buffer', ""))
         self.assertIn("CAPTUREBLT", source)
         self.assertIn("0x00CC0020 | 0x40000000", source)  # SRCCOPY|CAPTUREBLT
         self.assertIn("DuplicateOutput", source)

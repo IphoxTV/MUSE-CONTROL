@@ -73,6 +73,7 @@ from muse_agent_ui_tree import UiTreeMixin
 from muse_agent_audit import AuditMixin
 from muse_agent_direct import DirectMixin
 from muse_agent_command import CommandMixin
+from muse_agent_snapshot import SnapshotMixin, MOSAIC_ALIASES
 from muse_agent_recovery import (  # noqa: F401
     LOGIN_HTML, SESSION_COOKIE_MAX_AGE, SESSION_COOKIE_NAME,
     _RECOVERY_REASONS, _probe_existing_agent, _reopen_existing_agent,
@@ -86,7 +87,7 @@ from muse_contract import (CONTRACT_VERSION, ContractError, normalize_payload,
 
 class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                  AppsMixin, UiTreeMixin, ProjectMixin, AuditMixin,
-                 DirectMixin, CommandMixin):
+                 DirectMixin, CommandMixin, SnapshotMixin):
     def __init__(self, config: Config):
         self.config = config
         # v46: una sola semantica runtime. Roots normalizzate PRIMA di
@@ -131,7 +132,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         self._app_catalog_cached_at = 0.0
         self._capture_region = None
         self._capture_region_monitor: str | None = None
-        self._capture_region_client_id: str | None = None
+        self._capture_region_client_id: str | None = None; self._transient_lens = False; self._lens_return_state = None
         self._cancelled_processes: set[int] = set()
         self._sequence_cancel_event: threading.Event | None = None
         self._run_script_timeout = 180.0
@@ -262,13 +263,13 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
     @staticmethod
     def _normalize_monitor_value(monitor: Any) -> str:
         value = str(monitor if monitor is not None else "").strip().lower()
-        if value in {"all", "tutti", "both"}:
+        if value in MOSAIC_ALIASES:  # v77-A: mosaic/mosaico = all
             return "all"
         if value in {"primary", "principale"}:
             return "primary"
         if value.isdigit() and 1 <= int(value) <= 16:
             return str(int(value))
-        raise AgentError("Monitor non valido: usa il numero di un monitor rilevato, primary oppure all")
+        raise AgentError("Monitor non valido: usa il numero di un monitor rilevato, primary oppure all (alias mosaic)")
 
     def normalize_monitor(self, monitor: str | None) -> str:
         if monitor is None or str(monitor).strip() == "":
@@ -311,6 +312,8 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
             "refresh_recovers_state": True,
             "selected_monitor": self.config.monitor,
             "monitor": self.config.monitor,
+            "mosaic_default": True,
+            "mosaic_alias": "mosaic=all",
             "physical_armed": physical["physical_armed"],
             "physical_shared_session": True,
             "active_tabs": len(tabs),
@@ -360,12 +363,27 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         if region is None:
             return None
         bound = getattr(self, "_capture_region_monitor", None)
+        transient = bool(getattr(self, "_transient_lens", False))
+        return_state = getattr(self, "_lens_return_state", None)
+        return_payload = self._lens_return_payload(return_state) \
+            if return_state is not None else None
         return {"x": region.x, "y": region.y,
                 "width": region.width, "height": region.height,
                 "monitor": bound, "bound_monitor": bound,
                 "client_id": getattr(
                     self, "_capture_region_client_id", None),
                 "selected_monitor": self.config.monitor,
+                "transient_lens": transient,
+                "return_to_previous_view": transient,
+                "return_to_mosaic": bool(
+                    transient and return_payload
+                    and return_payload["monitor"] == "all"),
+                "return_monitor": (return_payload or {}).get("monitor"),
+                "return_view": (return_payload or {}).get("return_view"),
+                "previous_monitor": (return_payload or {}).get("monitor"),
+                "previous_view": (return_payload or {}).get("return_view"),
+                "lens_return_state": return_payload,
+                "lens_gesture": "Shift+click",
                 "crop_enabled": True}
 
     def _region_for_monitor(self, monitor: str):
@@ -386,7 +404,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
 
     @staticmethod
     def monitor_label(monitor: str) -> str:
-        return "Entrambi (desktop virtuale)" if monitor == "all" else (
+        return "Tutti gli schermi (mosaico)" if monitor == "all" else (
             "Monitor principale" if monitor == "primary" else f"Monitor {monitor}")
 
     def available_monitors(self, refresh: bool = False) -> list[dict[str, Any]]:
@@ -437,6 +455,12 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                     "resolution": f"{int(data.get('width') or 0)}×{int(data.get('height') or 0)}",
                     "position": [int(data.get("left") or 0), int(data.get("top") or 0)],
                 })
+        for item in monitors:  # v77-A bounds globali espliciti
+            item["bounds"] = {
+                "left": item["left"], "top": item["top"],
+                "width": item["width"], "height": item["height"],
+                "right": item["left"] + item["width"],
+                "bottom": item["top"] + item["height"]}
         monitors.sort(key=lambda item: (item["number"] is None, item["number"] or 0))
         self._monitors_cache = monitors
         self._monitors_cached_at = now
@@ -453,8 +477,11 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                 "selected_monitor": self.config.monitor,
                 "monitor": self.config.monitor,
                 "monitor_label": self.monitor_label(self.config.monitor),
-                "virtual_desktop": {"value": "all",
-                                    "label": "Entrambi (desktop virtuale)"}}
+                "virtual_desktop": {"value": "all", "alias": "mosaic",
+                                    "label": "Tutti gli schermi (mosaico)"},
+                "mosaic": self.mosaic_state(monitors),
+                "default_monitor": "all",
+                "default_view": "mosaic"}
 
     def switch_monitor(self, monitor: str | None) -> dict[str, Any]:
         selected = self.normalize_monitor(monitor)
@@ -470,7 +497,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         self.config.monitor = selected
         self._capture_region = None
         self._capture_region_monitor = None
-        self._capture_region_client_id = None
+        self._capture_region_client_id = None; self._transient_lens = False; self._lens_return_state = None
         self.last_screen = {"width": 0, "height": 0, "left": 0, "top": 0,
                             "captured_at": None, "monitor": selected,
                             "monitors": monitors}
@@ -497,9 +524,11 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                   "monitor_bounds": bounds, "crop_cleared": True,
                   "capture_region": None, "released_input": released,
                   "persisted": "session",
+                  "mosaic": self.mosaic_state(monitors, selected),
                   "stream_url": f"/api/stream.mjpg?monitor={selected}"}
         self.audit("switch_monitor", {"from": previous, "to": selected})
         return result
+
 
     def capture_frame(self, monitor: str | None = None,
                       force_fresh: bool = False) -> tuple[bytes, dict[str, Any]]:
@@ -630,6 +659,13 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                     and _frame_age <= 2000)
                 or info.get("static_verified"))
             info["monitors"] = info.get("monitors") or self.available_monitors()
+            info["mosaic"] = self.mosaic_state(
+                [m for m in info["monitors"] if isinstance(m, dict)]
+                or None, selected)
+            info["coordinate_space"]["monitors"] = \
+                info["mosaic"]["monitors"]
+            info["coordinate_space"]["virtual_bounds"] = \
+                info["mosaic"]["virtual_bounds"]
             info["selected_monitor"] = self.config.monitor
             info["monitor_label"] = self.monitor_label(selected)
             self._last_frame_present_at = time.monotonic()
@@ -660,7 +696,10 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         """
         try:
             from PIL import Image
-            image = Image.open(io.BytesIO(data)).convert("RGB")
+            opened = Image.open(io.BytesIO(data))
+            # JPEG e' gia' RGB: convert("RGB") lo copierebbe intero.
+            image = opened if opened.mode == "RGB" \
+                else opened.convert("RGB")
             left = int(info.get("left") or 0); top = int(info.get("top") or 0)
             scale_x = image.width / max(1, int(info.get("width") or image.width))
             scale_y = image.height / max(1, int(info.get("height") or image.height))
@@ -1186,6 +1225,8 @@ try {
             "selected_monitor": self.config.monitor,
             "monitor_label": self.monitor_label(self.config.monitor),
             "monitors": self.available_monitors(),
+            "mosaic": self.mosaic_state(),
+            "default_monitor": "all",
             "roots": [str(root) for root in self.config.roots],
             "base_root": str(self.config.roots[0])
             if self.config.roots else None,
@@ -1204,126 +1245,6 @@ try {
             "pressed_keys": sorted(self.pressed_keys),
             **self.shared_session_state(),
             "capture": self.capture_capabilities(),
-        }
-
-    def set_capture_region(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Crop server intorno a un punto % del MONITOR INTERO.
-
-        La base è sempre il monitor completo, anche se un crop è già
-        attivo (niente crop-di-crop che si restringe a ogni chiamata).
-        La risposta dichiara regione, vista e spazio coordinate così
-        semantica e clic restano allineati allo stream ritagliato.
-        """
-        monitor = self._validate_detected_monitor(self.normalize_monitor(
-            str(payload.get("monitor", self.config.monitor))))
-        client_id = str(payload.get("client_id") or "")[:128] or None
-        bounds = self.monitor_bounds(monitor)
-        if payload.get("clear"):
-            previous = self._capture_region_payload()
-            self._capture_region = None
-            self._capture_region_monitor = None
-            self._capture_region_client_id = None
-            return {"region": None, "capture_region": None,
-                    "previous_capture_region": previous,
-                    "crop_enabled": False,
-                    "crop_applied": False, "monitor": monitor,
-                    "bound_monitor": None, "client_id": client_id,
-                    "monitor_bounds": bounds,
-                    "view_bounds": bounds,
-                    "coordinate_space": {
-                        "units": "virtual_screen_pixels",
-                        "view_origin": [bounds["left"], bounds["top"]],
-                        "view_width": bounds["width"],
-                        "view_height": bounds["height"],
-                        "monitor_bounds": bounds, "crop_applied": False,
-                        "semantic_to_absolute":
-                            "absolute = view_origin + semantic_xy"},
-                    "note": "crop server rimosso: vista monitor intero"}
-        # Legato al monitor selezionato: un crop per un altro monitor
-        # non si applica allo stream corrente, va rifiutato dichiarato.
-        if self._canonical_monitor_id(monitor) != \
-                self._canonical_monitor_id(self.config.monitor) \
-                and monitor != "all" and self.config.monitor != "all":
-            raise AgentError(
-                f"Crop per monitor {monitor} rifiutato: monitor "
-                f"selezionato {self.config.monitor} (switch prima)",
-                409)
-        width, height = bounds["width"], bounds["height"]
-        left, top = bounds["left"], bounds["top"]
-        explicit = payload.get("region")
-        if isinstance(explicit, dict):
-            try:
-                x = int(explicit["x"]); y = int(explicit["y"])
-                rw = int(explicit["width"]); rh = int(explicit["height"])
-            except (KeyError, TypeError, ValueError):
-                raise AgentError("Regione crop esplicita non valida")
-            if rw < 16 or rh < 16 or x < left or y < top \
-                    or x + rw > left + width or y + rh > top + height:
-                raise AgentError(
-                    "Regione crop fuori dal monitor legato o troppo "
-                    f"piccola: {explicit} per bounds {bounds}")
-            x_percent = (x + rw / 2 - left) / width * 100
-            y_percent = (y + rh / 2 - top) / height * 100
-            fraction = rw / width
-            frac = fraction
-        else:
-            try:
-                x_percent = float(payload.get("x_percent", 50))
-                y_percent = float(payload.get("y_percent", 50))
-                fraction = float(payload.get("fraction", 0.4))
-            except (TypeError, ValueError):
-                raise AgentError("Coordinate crop non numeriche")
-            if not all(math.isfinite(value) for value in
-                       (x_percent, y_percent, fraction)):
-                raise AgentError("Coordinate crop non finite")
-            if not (0.0 <= x_percent <= 100.0
-                    and 0.0 <= y_percent <= 100.0):
-                raise AgentError(
-                    "Percentuali crop fuori intervallo 0-100: "
-                    f"{x_percent}, {y_percent}")
-            if not (0.0 < fraction <= 1.0):
-                raise AgentError(
-                    f"Frazione crop fuori intervallo (0,1]: {fraction}")
-            frac = max(0.1, fraction)
-            cx = x_percent / 100.0
-            cy = y_percent / 100.0
-            rw = max(16, int(width * frac))
-            rh = max(16, int(height * frac))
-            x = max(left, min(left + width - rw,
-                              left + int(width * cx) - rw // 2))
-            y = max(top, min(top + height - rh,
-                             top + int(height * cy) - rh // 2))
-        if Region is None:
-            raise AgentError("Modulo cattura assente", 500)
-        previous_client = self._capture_region_client_id
-        self._capture_region = Region(x, y, rw, rh)
-        self._capture_region_monitor = monitor
-        self._capture_region_client_id = client_id
-        region = self._capture_region_payload()
-        view = {"left": x, "top": y, "width": rw, "height": rh}
-        return {
-            "region": region, "capture_region": region,
-            "crop_enabled": True, "crop_applied": True,
-            "monitor": monitor, "bound_monitor": monitor,
-            "client_id": client_id,
-            "previous_client_id": previous_client,
-            "selected_monitor": self.config.monitor,
-            "monitor_bounds": bounds,
-            "view_bounds": view,
-            "center_requested_percent": [x_percent, y_percent],
-            "center_applied_percent": [
-                round((x + rw / 2 - left) / width * 100, 2),
-                round((y + rh / 2 - top) / height * 100, 2)],
-            "fraction_requested": fraction, "fraction_applied": frac,
-            "coordinate_space": {
-                "units": "virtual_screen_pixels",
-                "view_origin": [x, y], "view_width": rw,
-                "view_height": rh, "monitor_bounds": bounds,
-                "bound_monitor": monitor, "client_id": client_id,
-                "crop_applied": True,
-                "semantic_to_absolute":
-                    "absolute = view_origin + semantic_xy"},
-            "note": "crop lato server attivo sullo stream",
         }
 
     def _plan_export_path(self, requested: str,
@@ -1641,6 +1562,20 @@ try {
             "selected_monitor": self.config.monitor,
             "monitor_label": self.monitor_label(self.config.monitor),
             "monitors": self.available_monitors(),
+            "mosaic": self.mosaic_state(),
+            "default_monitor": "all",
+            "read_before_act": {
+                "supported": True,
+                "fields": ["read_before_act", "expected_text",
+                           "expected_window", "require_stable_frame"],
+                "snapshot_action": "read_snapshot",
+                "lens_action": "zoom",
+                "lens_click_action": "zoom_click",
+                "lens_no_coordinates": True,
+                "lens_no_hud_controls": True,
+                "lens_transient": True, "lens_gesture": "Shift+click", "lens_return_view": "previous", "lens_return_previous_view": True, "lens_dezoom_restores_exact_previous_view": True, "default_view": "mosaic",
+                "ocr": self._ocr_capability(),
+                "stop_if_unreadable": True},
             "server_time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "screen": self.last_screen,
             "stream_metrics": self.stream_metrics(),
@@ -1932,7 +1867,44 @@ try {
         self._guard_delete_attempts(action, payload)
         self._require_action_gate(action, payload)
         self._require_physical_gate(action, payload)
-        result = self._perform_once(payload)
+        # v77-A read-before-act: command/macro lo applicano nel
+        # layer comandi (per verbo/passo); qui per le azioni GUI.
+        guard_report = None
+        if action not in {"command", "macro", "read_snapshot",
+                          "zoom", "lens", "zoom_click"}:
+            guard_report = self.read_before_act_guard(action, payload)
+        transient_click = self._transient_lens_click(action)
+        try: result = self._perform_once(payload)
+        except Exception:
+            if transient_click: self.return_to_previous_view("lens_click_error")
+            raise
+        # v77-A: ogni azione a punto dichiara il mapping vista ->
+        # assoluto globale -> monitor proprietario.
+        if action in {"direct_click", "direct_drag", "direct_scroll",
+                      "click", "double_click", "mouse_move",
+                      "mouse_down", "mouse_up", "scroll",
+                      "context_menu", "semantic_click",
+                      "semantic_hover"} and isinstance(
+                payload.get("x"), int) and isinstance(
+                payload.get("y"), int) and isinstance(result, dict):
+            inner0 = result.get("result")
+            target0 = inner0 if isinstance(inner0, dict) else result
+            if "point_mapping" not in target0:
+                try:
+                    target0["point_mapping"] = self.point_mapping(
+                        int(payload["x"]), int(payload["y"]),
+                        str(payload.get("monitor")
+                            or self.config.monitor))
+                except Exception as exc:
+                    target0["point_mapping"] = {
+                        "error": str(exc), "inside_monitor": False}
+        if guard_report is not None and isinstance(result, dict):
+            inner = result.get("result")
+            if isinstance(inner, dict):
+                inner["read_before_act"] = guard_report
+            else:
+                result["read_before_act"] = guard_report
+        if transient_click: result = self._finish_transient_lens_click(result)
         if action in INPUT_ACTIONS | STREAM_ACTIONS | DIRECT_ACTIONS | {
                 "semantic_click", "semantic_invoke", "semantic_hover",
                 "semantic_expand", "semantic_set_value", "semantic_focus",
@@ -2059,6 +2031,15 @@ try {
                 result = self.status()
             elif action == "ui_tree":
                 result = {"ui": self.ui_tree(force=bool(payload.get("force")), budget_ms=payload.get("budget_ms"))}
+            elif action == "read_snapshot":
+                snapshot = self.read_snapshot(payload)
+                result = {"snapshot": snapshot,
+                          "verified": bool(snapshot["verified"]),
+                          "readable": bool(snapshot["readable"]),
+                          "mouse_used": False, "keyboard_used": False,
+                          "input_mode": "read-before-act"}
+            elif action in {"zoom", "lens", "zoom_click"}:
+                result = self.zoom_lens(payload)
             elif action == "set_physical_input":
                 result = self.set_physical_input(bool(payload.get("armed")), int(payload.get("ttl_seconds") or 120), str(payload.get("client_id") or ""), target_identity=payload.get("target_identity"), reason=str(payload.get("reason") or ""))
             elif action == "request_physical_input":
@@ -2542,8 +2523,14 @@ try {
                                 "client_id": payload.get("client_id"),
                                 "physical_armed": payload.get("physical_armed"),
                                 **step, "action": step_action}
-                            results.append(
-                                self._perform_once(merged).get("result"))
+                            step_guard = self.read_before_act_guard(
+                                step_action, merged)
+                            step_result = self._perform_once(
+                                merged).get("result")
+                            if step_guard is not None and isinstance(
+                                    step_result, dict):
+                                step_result["read_before_act"] = step_guard
+                            results.append(step_result)
                 finally:
                     if self._sequence_cancel_event is cancel_event:
                         self._sequence_cancel_event = None
@@ -2566,7 +2553,8 @@ try {
                 y = int(payload["y"])
                 button = str(payload.get("button", "left"))
                 monitor = str(payload.get("monitor", self.config.monitor))
-                absolute = self._absolute_point(x, y, monitor)
+                mapping = self.point_mapping(x, y, monitor)
+                absolute = (mapping["absolute_x"], mapping["absolute_y"])
                 click_info = self.click(
                     x,
                     y,
@@ -2586,7 +2574,12 @@ try {
                         "button": button,
                         "double": action == "double_click",
                         "monitor": self.normalize_monitor(monitor),
+                        "monitor_number": mapping["monitor_number"],
+                        "monitor_label": mapping["monitor_label"],
+                        "monitor_bounds": mapping["monitor_bounds"],
+                        "point_mapping": mapping,
                     },
+                    "point_mapping": mapping,
                     "screen": self.capture_screenshot(monitor),
                 }
             elif action == "type":
@@ -3168,14 +3161,17 @@ def make_handler(agent: LocalAgent):
                 try:
                     next_deadline = time.monotonic()
                     while True:
-                        self.wfile.write(b"--musecontrolframe\r\n")
-                        self.wfile.write(b"Content-Type: image/jpeg\r\n")
+                        # wfile non e' bufferizzato: una write = una
+                        # send. Header multipart in una sola write,
+                        # poi il JPEG (zero copie extra) e il trailer.
                         self.wfile.write(
-                            f"Content-Length: {len(data)}\r\n\r\n".encode("ascii")
-                        )
+                            b"--musecontrolframe\r\n"
+                            b"Content-Type: image/jpeg\r\n"
+                            b"Content-Length: "
+                            + str(len(data)).encode("ascii")
+                            + b"\r\n\r\n")
                         self.wfile.write(data)
                         self.wfile.write(b"\r\n")
-                        self.wfile.flush()
                         interval = (0.20 if info.get("capture_mode") == "fallback"
                                     else FRAME_INTERVAL_SECONDS)
                         next_deadline += interval
@@ -3307,8 +3303,9 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("--enable-clipboard", action="store_true")
     parser.add_argument(
         "--monitor",
-        default="1",
-        help="Initial monitor: 1, 2, primary or all",
+        default="all",
+        help="Initial view: all/mosaic (default, tutti gli schermi), "
+             "1, 2 or primary",
     )
     parser.add_argument(
         "--open-browser",
@@ -3328,8 +3325,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
         monitor = LocalAgent._normalize_monitor_value(args.monitor)
     except AgentError:
         parser.error(
-            "--monitor non valido: usa 1-16, primary oppure all")
-        monitor = "1"  # pragma: no cover - parser.error esce
+            "--monitor non valido: usa 1-16, primary oppure all/mosaic")
+        monitor = "all"  # pragma: no cover - parser.error esce
     return Config(
         host=args.host,
         port=args.port,

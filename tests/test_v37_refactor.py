@@ -11,7 +11,7 @@ import muse_agent_common as common  # noqa: E402
 
 
 def test_agent_core_shrunk_and_mixins_focused():
-    assert len((ROOT / "src" / "agent.py").read_text(encoding="utf-8").splitlines()) < 3450  # v76 shared-session dispatch
+    assert len((ROOT / "src" / "agent.py").read_text(encoding="utf-8").splitlines()) < 3550  # v77 shared-session dispatch
     for path in sorted((ROOT / "src").glob("muse_agent_*.py")):
         limit = (3200 if path.name == "muse_agent_audit.py" else
                  2100 if path.name == "muse_agent_shell.py" else 1950)  # v62 audit command/macro
@@ -34,7 +34,7 @@ def test_mro_no_shadowed_methods():
     # statico, set_capture_region resta metodo d'istanza.
     assert agent.LocalAgent._project_commands()["git_status"][0] == "git"
     assert not isinstance(
-        vars(agent.LocalAgent)["set_capture_region"], staticmethod)
+        vars(agent.SnapshotMixin)["set_capture_region"], staticmethod)
 
 
 def test_reexports_are_same_objects():

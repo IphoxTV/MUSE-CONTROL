@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """E2E locale riproducibile: Xvfb + demo_desktop + agente + Chromium.
 
-v76: no auto-reload (F5/Ctrl+R in local panels blocked, reconnect
+v80: mosaic default + dot monitor choice (one/all) + Shift+click
+momentary lens; dezoom by click/Esc restores the exact previous
+view (chosen single monitor or mosaic).
+v77: no auto-reload (F5/Ctrl+R in local panels blocked, reconnect
 in place), refresh + second tab share session/monitor/state.
 v75: no onboarding wall, only ONE top-right dot at rest (no fixed
 labels) opening a small ordered menu; compact panels, collapsed JSON;
@@ -177,9 +180,9 @@ def main(argv: list[str]) -> int:
             assert dots["menuState"] == "ARMED", dots
             assert not dots["consentVisible"], dots
             assert not dots["cmdVisible"], dots
-            # v76 no auto-reload: reload shortcuts in a local
+            # v77 no auto-reload: reload shortcuts in a local
             # panel must not replace the document/tab.
-            page.evaluate("() => { window.__v76Marker = 'alive'; }")
+            page.evaluate("() => { window.__v77Marker = 'alive'; }")
             page.keyboard.press("Control+k")
             page.wait_for_timeout(300)
             assert page.is_visible("#cmdPanel")
@@ -188,7 +191,7 @@ def main(argv: list[str]) -> int:
             page.keyboard.press("Control+r")
             page.wait_for_timeout(700)
             assert page.evaluate(
-                "() => window.__v76Marker") == "alive"
+                "() => window.__v77Marker") == "alive"
             reconnect = page.evaluate(
                 "() => reconnectInPlace('e2e')")
             assert reconnect["reconnected_in_place"] is True, reconnect
@@ -197,9 +200,9 @@ def main(argv: list[str]) -> int:
             page.wait_for_timeout(300)
             shared_before = page.evaluate("""() => ({
               client: localStorage.getItem(
-                'muse-control-client-id-v76'),
+                'muse-control-client-id-v80'),
               shared: JSON.parse(localStorage.getItem(
-                'muse-control-shared-state-v76') || '{}'),
+                'muse-control-shared-state-v80') || '{}'),
               monitor: document.getElementById('screen').alt,
             })""")
             # Manual refresh recovers same session/screen/state.
@@ -209,9 +212,9 @@ def main(argv: list[str]) -> int:
                 ".dataset.state === 'approved'", timeout=15000)
             shared_after = page.evaluate("""() => ({
               client: localStorage.getItem(
-                'muse-control-client-id-v76'),
+                'muse-control-client-id-v80'),
               shared: JSON.parse(localStorage.getItem(
-                'muse-control-shared-state-v76') || '{}'),
+                'muse-control-shared-state-v80') || '{}'),
               monitor: document.getElementById('screen').alt,
             })""")
             assert shared_after["client"] == shared_before["client"], (
@@ -230,7 +233,7 @@ def main(argv: list[str]) -> int:
             status2 = page2.evaluate("""async () => {
               const r = await fetch('/api/status?client_id=' +
                 encodeURIComponent(localStorage.getItem(
-                  'muse-control-client-id-v76')) +
+                  'muse-control-client-id-v80')) +
                 '&tab_id=e2e-tab-2', {cache:'no-store'});
               return await r.json();
             }""")
@@ -260,8 +263,92 @@ def main(argv: list[str]) -> int:
             assert menu["w"] <= 224 and menu["h"] <= 360, menu
             assert menu["rows"] == ["recoveryBtn", "cmdBtn",
                                     "physicalDot", "consentBtn"], menu
+            dot_options = page.evaluate("""() => [...document
+              .getElementById('dotMonitor').options]
+              .map(o => [o.value, o.textContent])""")
+            assert dot_options[0][0] == "all", dot_options
+            assert "All together" in dot_options[0][1], dot_options
+            assert any(v == "1" and "only" in t
+                       for v, t in dot_options), dot_options
             if shot_dir:
                 page.screenshot(path=str(shot_dir / "menu.png"))
+            # Dot choice + exact dezoom return, both views.
+            def ensure_dot_menu():
+                if not page.evaluate(
+                        "() => document.getElementById('controlMenu')"
+                        ".classList.contains('open')"):
+                    page.click("#controlDot")
+                    page.wait_for_timeout(300)
+
+            def choose_view(value):
+                ensure_dot_menu()
+                page.select_option("#dotMonitor", value)
+                page.wait_for_function(
+                    "(value) => document.getElementById('dotMonitor')"
+                    ".value === value && String(monitor) === value",
+                    arg=value, timeout=10000)
+                page.wait_for_timeout(700)
+
+            def open_lens(expected_return):
+                page.keyboard.down("Shift")
+                page.mouse.click(683, 384)
+                page.keyboard.up("Shift")
+                page.wait_for_function(
+                    "() => document.getElementById('monitorMosaic')"
+                    ".dataset.lensActive === 'true'", timeout=10000)
+                lens_state = page.evaluate(
+                    "() => JSON.parse(document.getElementById("
+                    "'lensStateJson').textContent)")
+                assert str(lens_state["return_monitor"]) == \
+                    expected_return, lens_state
+                page.wait_for_timeout(500)
+
+            def assert_previous_view(value):
+                page.wait_for_function(
+                    "(value) => document.getElementById('monitorMosaic')"
+                    ".dataset.lensActive === 'false' && document"
+                    ".getElementById('dotMonitor').value === value && "
+                    "String(monitor) === value && !screenInfo.cropRegion",
+                    arg=value, timeout=10000)
+                page.wait_for_timeout(500)
+
+            # Mosaic -> lens -> click -> mosaic.
+            choose_view("all")
+            if shot_dir:
+                page.screenshot(path=str(shot_dir / "mosaic.png"))
+            open_lens("all")
+            if shot_dir:
+                page.screenshot(path=str(shot_dir / "zoom.png"))
+            page.mouse.click(683, 384)
+            assert_previous_view("all")
+            if shot_dir:
+                page.screenshot(
+                    path=str(shot_dir / "mosaic-return.png"))
+            # Single Monitor 1 -> lens -> Esc -> Monitor 1 only.
+            choose_view("1")
+            open_lens("1")
+            page.keyboard.press("Escape")
+            assert_previous_view("1")
+            if shot_dir:
+                page.screenshot(
+                    path=str(shot_dir / "single-return-esc.png"))
+            # Mosaic -> lens -> Esc -> mosaic.
+            choose_view("all")
+            open_lens("all")
+            page.keyboard.press("Escape")
+            assert_previous_view("all")
+            # Single Monitor 1 -> lens -> click -> Monitor 1 only.
+            choose_view("1")
+            open_lens("1")
+            page.mouse.click(683, 384)
+            assert_previous_view("1")
+            if shot_dir:
+                page.screenshot(
+                    path=str(shot_dir / "single-return-click.png"))
+            # Restore the mosaic for the rest of the E2E.
+            choose_view("all")
+            ensure_dot_menu()
+            page.wait_for_timeout(300)
             # User disarms from the menu with their own mouse.
             page.click("#physicalDot")
             page.wait_for_function(
@@ -358,7 +445,7 @@ def main(argv: list[str]) -> int:
             })""")
             assert not hud["hudClosed"], hud
             assert hud["workspace"] != "none", hud
-            assert "v76" in hud["status"], hud["status"][:300]
+            assert "v80" in hud["status"], hud["status"][:300]
             direct_log = page.text_content("#wsDirectLog") or ""
             assert direct_log.startswith("Last direct:"), direct_log
             assert "Direct" in direct_log, direct_log
@@ -526,7 +613,7 @@ def main(argv: list[str]) -> int:
         assert "NoTarget" not in str(state.get("entry", "")), state
         assert "HelloV71" in str(state.get("entry", "")), state
         # 409 = declared conflicts; ui-tree/stream requestfailed =
-        # in-flight poll aborted by manual reload/tab close (v76).
+        # in-flight poll aborted by manual reload/tab close (v77).
         real_errors = [e for e in errors if "409" not in e and not (
             e.startswith("requestfailed:") and
             ("/api/ui-tree" in e or "/api/stream.mjpg" in e or "/api/state" in e))]

@@ -36,7 +36,57 @@ state, consent and results are exposed in the DOM.
    redirects to canonical). API 401/403 responses carry
    `session_recovery` steps: follow them, do not retry blindly and
    do not declare control lost while `/api/health` answers.
-9. No automatic reload (v76): the page reconnects stream/state
+9. Mosaic view by default (v77-A): the monitor shows **all
+   screens** (`monitor=all`, alias `mosaic`/`mosaico` everywhere:
+   CLI, `switch_monitor`, stream, command args). Coordinates are
+   global virtual-screen pixels: `absolute = view_origin + view_xy`
+   (origin can be negative), and every point action reports
+   `point_mapping` with the monitor that actually contains the
+   point. A point in the mosaic dead zone (inside the virtual
+   bounding box but on no screen) is refused before any input.
+   Labels/bounds of every screen are in the DOM
+   (`#monitorMosaicJson`, `#pointMappingJson`), never as a fixed
+   overlay. Switch to a single screen only when you mean it;
+   `mosaic`/`monitor` command verbs list/switch views. Note the
+   control page itself is inside the mosaic (semantic self-scan
+   stays excluded); switch to a single screen to avoid the mirror.
+10. Read before act (v77-A): before GUI actions/commands that must
+   land on a known screen state, declare `expected_text` and/or
+   `expected_window` (or `read_before_act:true` /
+   `require_stable_frame:true`). The server first reads a semantic
+   snapshot (UIA elements/windows with bounds and owner monitor),
+   requires two consecutive frames with identical hash (stable
+   frame), and runs OCR only if a real engine is available
+   (tesseract on PATH, frame via stdin, never on disk; otherwise
+   OCR is declared unavailable in the snapshot). If it cannot
+   read, the expected text/window is absent, or the frame does
+   not stabilise: **STOP** — 409 `read_before_act_*`,
+   `executed=false`, snapshot attached, no input sent. Never
+   work around that stop with blind clicks; re-read with the
+   `read_snapshot` action/verb, fix the expectation or the view,
+   then retry. The successful report rides in the result as
+   `read_before_act`.
+11. Mosaic + momentary lens (v80): default view is both/all
+   monitors together (`monitor=all`, alias `mosaic`). The top-right
+   dot always has the monitor choice: one monitor only or all
+   together. When text is too small, use the one simple command
+   `zoom <visible text>`; on the page the determined gesture is
+   `Shift+click`. The lens is native-pixel and only for that click:
+   dezoom by the next click, Esc, or Shift+click again restores the
+   **exact previous view** (`returned_to_previous_view:true`): a
+   chosen single monitor returns to that monitor
+   (`return_view:"monitor:<n>"`, `returned_to_mosaic:false`), while
+   the mosaic returns to the mosaic (`return_view:"mosaic"`). A
+   pre-existing server crop is restored too. `zoom` alone uses the
+   last lens/direct target, else the foreground window;
+   `zoom click <visible text>` (or verb `zoom_click`, or `zoom`
+   with `click:true`) semantic-invokes the same identity, re-reads
+   to verify, then restores the previous view. Aliases: `lens`,
+   `lente`, `lens_click`. Never set coordinates or hunt HUD
+   buttons/panels for this. Ambiguous, missing, offscreen or
+   unreadable targets stop with no click and the previous view
+   restored.
+12. No automatic reload (v76): the page reconnects stream/state
    in place and never reloads itself. Refresh and extra tabs share
    the same authenticated session, server-selected monitor,
    physical ARMED state and exact locked target; a stale tab must
@@ -48,8 +98,15 @@ state, consent and results are exposed in the DOM.
 ## What the DOM exposes
 
 - Monitor image `#screen` and direct-action toast `#directToast`.
+- Mosaic descriptor `#monitorMosaic` (hidden): `#monitorMosaicLabels`
+  and `#monitorMosaicJson` carry every screen's label/bounds in
+  global coordinates, the virtual bounds and the mapping rule;
+  `#pointMappingJson` carries the last point's view→absolute→monitor
+  mapping; `#readBeforeActJson` carries the server read-before-act
+  capability (incl. honest OCR availability).
 - Single top-right dot `#controlDot` (red = physical armed, amber =
   request pending) opening one small ordered menu `#controlMenu`:
+  `#dotMonitor` (one monitor or all together, always present),
   `#recoveryBtn` (recovery), `#cmdBtn` (commands), `#physicalDot`
   (physical input on/off, user only; `data-state` + `aria-pressed`
   + title expose the state) and `#consentBtn` (consent details).
@@ -84,6 +141,11 @@ then read `#cmdResultJson`. The user's mouse never moves. Verbs are a
 closed set, with dry-run, idempotency and undo.
 
 ```text
+read_snapshot
+zoom Save
+zoom click Save
+mosaic
+monitor 2
 apps notepad
 search notepad
 launch Notepad

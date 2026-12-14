@@ -47,14 +47,14 @@ def expect_physical_not_armed(fn):
 
 
 def test_version_and_indicator():
-    assert agent.APP_VERSION == "v76"
-    assert "PAGE_VERSION = 'v76'" in PAGE
-    assert "CONTRACT_VERSION = 'v76.1'" in PAGE
+    assert agent.APP_VERSION == "v80"
+    assert "PAGE_VERSION = 'v80'" in PAGE
+    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
     assert "Physical input: DISARMED" in PAGE
     assert "mouse utente protetto" in PAGE
     assert "wsPhysicalToggle" in PAGE
     assert "set_physical_input" in PAGE
-    assert "v76" in README
+    assert "v80" in README
 
 
 def test_physical_default_disarmed_and_gate():
@@ -92,7 +92,7 @@ def test_physical_arm_ttl_client_and_disarm():
         assert out["mouse_used"] is False and out["keyboard_used"] is False
         assert local._physical_allowed(
             {"physical_armed": True, "client_id": "client-a"})
-        # v76: same authenticated session, another tab/client id
+        # v77: same authenticated session, another tab/client id
         # shares ARMED state (refresh/multi-tab recovery).
         assert local._physical_allowed(
             {"physical_armed": True, "client_id": "client-b"})

@@ -108,8 +108,8 @@ class V65Tests(unittest.TestCase):
             self.assertEqual(pos[0], (10, 20))
 
     def test_dom_guide_version_contract(self):
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
         for needle in ('id="physicalConsent"',
                 'aria-label="Physical mouse/keyboard input consent"',
                 'id="physicalConsentJson"',

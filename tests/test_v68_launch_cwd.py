@@ -165,10 +165,10 @@ class OpenAppPathCwdTests(unittest.TestCase):
             self.assertEqual(out["working_directory"], str(exe_dir))
 
     def test_version_v75(self):
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
         start = (ROOT / "START.bat").read_text(encoding="utf-8")
-        self.assertIn("MUSE//CONTROL v76", start)
+        self.assertIn("MUSE//CONTROL v80", start)
         self.assertFalse((ROOT / "AVVIA.bat").exists())
 
 

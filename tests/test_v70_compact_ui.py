@@ -112,9 +112,9 @@ class V71CompactUiTests(unittest.TestCase):
             direct = a._technical_audit_runner()._check_direct_primary_no_hud(
                 audit._Context(a, {}))
             self.assertEqual(direct["status"], "pass", direct)
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
-        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
         self.assertIn("single dot", README.lower())
         self.assertIn("collapsed", README.lower())
         self.assertIn("#controlDot", GUIDE)

@@ -75,7 +75,7 @@ class V72Tests(unittest.TestCase):
         self.assertIn("clicks_before_estimate", src)
         self.assertIn("clicks_after", src)
     def test_doc_version(self):
-        self.assertEqual(APP_VERSION, "v76"); self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertEqual(APP_VERSION, "v80"); self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
         for word in ("Maximum call stack", "Grok", "Ctrl+V", "force-fresh", "Escape never reached", "gl_unavailable", "os_clipboard"):
             self.assertIn(word, DOC)
 if __name__ == "__main__": unittest.main()

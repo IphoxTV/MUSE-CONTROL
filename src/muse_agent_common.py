@@ -70,7 +70,7 @@ for _mod_name, _names in (
 
 
 APP_NAME = "MUSE//CONTROL"
-APP_VERSION = "v76"
+APP_VERSION = "v80"
 DEFAULT_PORT = 47831
 MAX_BODY_BYTES = 1_000_000
 MAX_TEXT_BYTES = 200_000
@@ -94,7 +94,7 @@ MUTATING_ACTIONS = INPUT_ACTIONS | STREAM_ACTIONS | DIRECT_ACTIONS | {
     "replace_text",
     "run_script",
     "delete", "delete_file", "remove", "remove_file", "trash", "trash_file",
-    "command", "macro", "command_catalog", "semantic_click", "semantic_hover", "semantic_expand", "semantic_set_value", "semantic_focus", "background_window", "alt_tab", "virtual_workspace", "sequence", "move_foreground_to_monitor", "raise_taskbar", "open_desktop_file", "rename_desktop_file", "create_desktop_text_file", "move_window_to_monitor", "launch_app", "run_project_command", "window_action", "semantic_invoke", "cancel_command", "search_text", "read_many", "project_snapshot", "apply_patch", "clipboard", "app_catalog", "open_app_path", "start_job", "job_status", "cancel_job", "capture_region", "media_action", "audio_level", "capabilities", "switch_monitor", "list_monitors", "dismiss_shell", "context_menu", "set_physical_input", "request_physical_input", "decide_physical_input", "semantic_context_menu",
+    "command", "macro", "command_catalog", "zoom_click", "semantic_click", "semantic_hover", "semantic_expand", "semantic_set_value", "semantic_focus", "background_window", "alt_tab", "virtual_workspace", "sequence", "move_foreground_to_monitor", "raise_taskbar", "open_desktop_file", "rename_desktop_file", "create_desktop_text_file", "move_window_to_monitor", "launch_app", "run_project_command", "window_action", "semantic_invoke", "cancel_command", "search_text", "read_many", "project_snapshot", "apply_patch", "clipboard", "app_catalog", "open_app_path", "start_job", "job_status", "cancel_job", "capture_region", "media_action", "audio_level", "capabilities", "switch_monitor", "list_monitors", "dismiss_shell", "context_menu", "set_physical_input", "request_physical_input", "decide_physical_input", "semantic_context_menu",
 }
 DELETE_MIN_INTERVAL_SECONDS = 10.0
 DELETE_BURST_LIMIT = 10
@@ -123,7 +123,7 @@ READ_ONLY_ACTIONS = {
     "audio_level", "heartbeat", "capture_region", "ui_tree",
     "screenshot", "semantic_select_field", "list_windows", "selftest_status",
     "audit_start", "audit_status", "audit_cancel", "audit_report",
-    "audit_catalog", "command_catalog",
+    "audit_catalog", "command_catalog", "read_snapshot", "zoom", "lens",
 }
 SAFETY_ACTIONS = {"cancel_command", "cancel_job", "release_all",
                   "heartbeat", "set_physical_input", "decide_physical_input"}
@@ -246,7 +246,8 @@ class Config:
     enable_scripts: bool = False
     enable_write: bool = False
     enable_clipboard: bool = False
-    monitor: str = "1"
+    # v77-A: vista di default = mosaico tutti gli schermi.
+    monitor: str = "all"
     open_browser: bool = False
     runtime_dir: Path = Path(__file__).resolve().parent.parent / "runtime"
     token: str = ""
@@ -474,7 +475,7 @@ def error_payload(message: str, status: int = 400,
 
 _AUDIT_SENSITIVE_KEYS = {
     "text", "token", "old_text", "new_text", "old", "new", "clipboard",
-    "password", "secret", "content", "data", "image_base64",
+    "password", "secret", "content", "data", "image_base64", "image_data_url",
     "preview_image_base64", "authorization", "cookie", "query",
 }
 

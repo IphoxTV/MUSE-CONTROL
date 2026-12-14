@@ -151,7 +151,7 @@ class StreamTests(unittest.TestCase):
 
     def test_page_static(self):
         page = (ROOT / "src" / "page.html").read_text(encoding="utf-8")
-        for needle in ("wsMonitor", "switch_monitor", "Both (virtual desktop)",
+        for needle in ("wsMonitor", "switch_monitor", "All screens (mosaic)",
                        "onboarding", "Don't show again", "Aiuto",
                        "localStorage", "wsExportPreview", "preview_image_base64",
                        "RTT API", "screen still for", "AbortController",

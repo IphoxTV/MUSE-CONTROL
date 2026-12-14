@@ -620,7 +620,26 @@ class InputMixin:
                 f"{selected} vista {width}x{height} "
                 f"origine ({view['left']},{view['top']})"
             )
-        return (view["left"] + x, view["top"] + y)
+        ax, ay = view["left"] + x, view["top"] + y
+        # v77-A mosaico: il bounding box virtuale contiene zone
+        # morte (monitor di altezze diverse). Un punto li' non e'
+        # su nessuno schermo: rifiuto prima dell'input, mai clic
+        # sul nero sperando che cada sul monitor giusto.
+        owner_fn = getattr(self, "monitor_at_absolute", None)
+        if selected == "all" and callable(owner_fn):
+            try:
+                known = bool(self.available_monitors())
+            except Exception:
+                known = False
+            if known and owner_fn(ax, ay) is None:
+                raise AgentError(
+                    f"Punto ({ax},{ay}) nella zona morta del "
+                    "mosaico: su nessuno schermo; nessun input "
+                    "inviato", 400,
+                    details={"kind": "point_outside_monitors",
+                             "executed": False,
+                             "absolute_x": ax, "absolute_y": ay})
+        return (ax, ay)
 
     def click(
         self,
@@ -641,8 +660,14 @@ class InputMixin:
                 self._click_windows(ax, ay, button, double, dwell=dwell)
             else:
                 self._click_linux(ax, ay, button, double)
+        mapping_fn = getattr(self, "point_mapping", None)
+        mapping = mapping_fn(x, y, monitor) if callable(
+            mapping_fn) else None
         return {**info, "absolute_x": ax, "absolute_y": ay,
-                "button": button, "double": bool(double)}
+                "button": button, "double": bool(double),
+                "monitor_number": (mapping or {}).get("monitor_number"),
+                "monitor_label": (mapping or {}).get("monitor_label"),
+                "point_mapping": mapping}
 
     def _click_windows(self, x: int, y: int, button: str, double: bool,
                        dwell: float = 0.03) -> None:
@@ -678,7 +703,25 @@ class InputMixin:
     def _click_linux(self, x: int, y: int, button: str, double: bool) -> None:
         xdotool = shutil.which("xdotool")
         if not xdotool:
-            raise AgentError("xdotool non installato: input Linux non disponibile", 501)
+            # v80 E2E on a fresh VM: xdotool may be absent while the
+            # XTest path used by direct clicks is available. Physical
+            # Linux click falls back to the same server-side XTest;
+            # Windows never reaches here.
+            xt = self._xtest() if hasattr(self, "_xtest") else None
+            if xt is None:
+                raise AgentError("xdotool non installato: input Linux non disponibile", 501)
+            X, disp, xtest = xt
+            try:
+                disp.screen().root.warp_pointer(x, y); disp.sync()
+                num = {"left": 1, "middle": 2, "right": 3}[button]
+                for index in range(2 if double else 1):
+                    if index: time.sleep(0.12)
+                    xtest.fake_input(disp, X.ButtonPress, num); disp.sync()
+                    time.sleep(0.05)
+                    xtest.fake_input(disp, X.ButtonRelease, num); disp.sync()
+            finally:
+                disp.close()
+            return
         button_number = {"left": "1", "middle": "2", "right": "3"}[button]
         # No --sync: if the pointer is already at the target, xdotool can
         # wait forever for a movement event that will never arrive.

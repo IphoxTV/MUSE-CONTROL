@@ -70,7 +70,7 @@ class Server:
 
 class V75Recovery(unittest.TestCase):
     def test_version_and_docs(self):
-        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(APP_VERSION, "v80")
         for needle in ("Tab closed", "missing_session",
                        "stale_session", "START.bat",
                        "session_recovery", "/api/health"):

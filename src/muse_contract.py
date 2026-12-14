@@ -23,14 +23,24 @@ from __future__ import annotations
 
 from typing import Any
 
-CONTRACT_VERSION = "v76.1"
+CONTRACT_VERSION = "v80.1"
 
 # Campi globali ammessi su ogni payload (trasporto/pagina).
 GLOBAL_FIELDS = {
     "action", "client_id", "tab_id", "seq", "command_id", "monitor",
     "physical_armed", "physical_client_id", "sent_at_ms", "type_source",
     "text_length", "text_sha256",
+    # v77-A read-before-act (guard opt-in sulle azioni GUI/comando).
+    "read_before_act", "expected_text", "expected_window",
+    "require_stable_frame", "stable_timeout_ms",
+    "snapshot_budget_ms", "monitor_alias_from",
 }
+
+#: v77-A alias vista mosaico: canonicalizzati a "all" qui, una volta.
+MONITOR_ALIASES = {"mosaic": "all", "mosaico": "all", "tutti": "all",
+                   "both": "all", "virtual": "all",
+                   "virtual-desktop": "all", "desktop": "all",
+                   "principale": "primary"}
 
 # Tipi: str, int, number, bool, list, dict, any.
 # (required, optional, result_keys, verified_required)
@@ -74,7 +84,31 @@ _c("heartbeat", optional={"client_id": "str"})
 _c("status", result=("app_version", "supported_actions"))
 _c("ui_tree", optional={"force": "bool", "budget_ms": "int"}, result=("ui",))
 _c("capabilities", result=("supported_actions", "app_version"))
-_c("list_monitors", result=("monitors",))
+_c("list_monitors", result=("monitors", "mosaic"))
+_c("read_snapshot",
+   optional={"expected_text": "any", "expected_window": "any",
+             "require_stable_frame": "bool",
+             "stable_timeout_ms": "int", "snapshot_budget_ms": "int"},
+   result=("snapshot", "verified", "readable"), verified=True)
+_ZOOM_OPTIONAL = {"text": "str", "query": "str", "name": "str",
+                  "element": "str", "label": "str", "window": "str",
+                  "title": "str", "process": "str",
+                  "process_name": "str", "role": "str",
+                  "automation_id": "str", "element_id": "str",
+                  "native_handle": "int", "click": "bool",
+                  "invoke": "bool", "include_image": "bool",
+                  "keep_lens": "bool", "hold": "bool",
+                  "args": "dict", "verb": "str"}
+_ZOOM_RESULT = ("verified", "readable", "target", "lens", "monitor",
+                "image_data_url", "native_pixels",
+                "coordinates_requested", "hud_controls_used",
+                "transient_lens", "returned_to_previous_view",
+                "returned_to_mosaic", "return_view", "previous_monitor",
+                "return_monitor")
+_c("zoom", optional=_ZOOM_OPTIONAL, result=_ZOOM_RESULT, verified=True)
+_c("lens", optional=_ZOOM_OPTIONAL, result=_ZOOM_RESULT, verified=True)
+_c("zoom_click", optional=_ZOOM_OPTIONAL,
+   result=_ZOOM_RESULT + ("click", "after_snapshot"), verified=True)
 _c("switch_monitor", optional={"monitor": "str"})
 _c("dismiss_shell", result=("dismissed", "verified", "mouse_used",
                             "keyboard_used", "input_mode"), verified=True)
@@ -199,7 +233,12 @@ _c("list_jobs", result=("jobs", "total"))
 _c("cancel_command")
 _c("capture_region", optional={"x_percent": "number",
                                "y_percent": "number",
-                               "fraction": "number", "clear": "bool"})
+                               "fraction": "number", "clear": "bool",
+                               "monitor": "str", "region": "dict",
+                               "transient_lens": "bool",
+                               "return_to_previous_view": "bool",
+                               "dezoom": "bool", "reason": "str",
+                               "return_to_mosaic": "bool"})
 _c("media_action", optional={"operation": "str", "action_name": "str",
                              "media_action": "str", "preset": "str",
                              "fit": "str", "overwrite": "bool",
@@ -306,7 +345,8 @@ ACTION_ALIASES = {
     "powershell": "run_script", "shell": "run_script",
     "cmd": "run_script", "write": "write_text",
     "search": "search_text", "paste": "command",
-    "enter": "direct_key",
+    "enter": "direct_key", "lente": "zoom",
+    "lens_click": "zoom_click",
 }
 _TEXT_ALIASES = ("content", "body", "data", "code", "command", "script")
 
@@ -340,6 +380,13 @@ def normalize_payload(payload):
         out["action"] = action
         if action != raw_action:
             out.setdefault("alias_from", raw_action)
+    # v77-A: monitor mosaic/mosaico -> all (dichiarato, non perso).
+    if isinstance(out.get("monitor"), str):
+        alias = MONITOR_ALIASES.get(out["monitor"].strip().lower())
+        if alias:
+            out.setdefault("monitor_alias_from",
+                           out["monitor"].strip().lower())
+            out["monitor"] = alias
     if raw_action in {"ps", "powershell"}:
         out.setdefault("language", "powershell")
     if raw_action in {"shell", "cmd"}:
@@ -371,6 +418,13 @@ def normalize_payload(payload):
         args = out.get("args")
         if isinstance(args, dict):
             args = dict(args)
+            if isinstance(args.get("monitor"), str):
+                alias = MONITOR_ALIASES.get(
+                    args["monitor"].strip().lower())
+                if alias:
+                    args.setdefault("monitor_alias_from",
+                                    args["monitor"].strip().lower())
+                    args["monitor"] = alias
             if verb in {"write", "paste", "script", "ps", "shell"}:
                 _alias_text(args, verb)
             out["args"] = args
@@ -439,6 +493,33 @@ def validate_payload(action: str, payload: dict[str, Any]) -> None:
     if "physical_armed" in payload and not isinstance(
             payload["physical_armed"], bool):
         raise ContractError("physical_armed deve essere bool")
+    # v77-A tipi guard read-before-act: mai expected malformato che
+    # il guard ignorerebbe in silenzio agendo alla cieca.
+    for _flag in ("read_before_act", "require_stable_frame"):
+        if _flag in payload and not isinstance(payload[_flag], bool):
+            raise ContractError(f"{_flag} deve essere bool")
+    for _ms in ("stable_timeout_ms", "snapshot_budget_ms"):
+        if _ms in payload and (not _type_ok(payload[_ms], "int")
+                               or not 0 <= payload[_ms] <= 10000):
+            raise ContractError(f"{_ms} deve essere int 0..10000")
+    if "expected_text" in payload and payload["expected_text"] is not None:
+        _et = payload["expected_text"]
+        if not (isinstance(_et, str) or (
+                isinstance(_et, list) and _et and all(
+                    isinstance(v, str) and v.strip() for v in _et))):
+            raise ContractError(
+                "expected_text deve essere str o lista di str")
+    if "expected_window" in payload and \
+            payload["expected_window"] is not None:
+        _ew = payload["expected_window"]
+        if not (isinstance(_ew, str) and _ew.strip()) and not (
+                isinstance(_ew, dict) and any(
+                    _ew.get(k) for k in (
+                        "title", "process_name", "process",
+                        "native_handle"))):
+            raise ContractError(
+                "expected_window deve essere titolo str o dict "
+                "{title/process_name/native_handle[, foreground]}")
     if action == "background_window":
         if payload.get("window_action") not in {"minimize", "restore"}:
             raise ContractError(
@@ -713,6 +794,11 @@ def contract_summary() -> dict[str, Any]:
         "contract_version": CONTRACT_VERSION,
         "actions": sorted(ACTION_CONTRACTS),
         "action_aliases": dict(ACTION_ALIASES),
+        "monitor_aliases": dict(MONITOR_ALIASES),
+        "default_monitor": "all",
+        "read_before_act_fields": [
+            "read_before_act", "expected_text", "expected_window",
+            "require_stable_frame"],
         "verified_required": sorted(
             name for name, spec in ACTION_CONTRACTS.items()
             if spec["verified_required"]),

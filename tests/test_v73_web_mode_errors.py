@@ -28,9 +28,9 @@ def make_agent(tmp):
 
 class V73(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
-        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
 
     def test_aliases_canonical(self):
         self.assertEqual(contract.normalize_payload(

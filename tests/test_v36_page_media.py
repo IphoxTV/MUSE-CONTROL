@@ -139,7 +139,7 @@ def test_monitor_switch_serialized_and_reset() -> None:
 def test_poll_render_performance() -> None:
     assert "statusInFlight" in PAGE
     # Timeout sul body anche per status/state/screen-info.
-    assert "'/api/status?client_id='" in PAGE  # v76 shared tab identity
+    assert "'/api/status?client_id='" in PAGE  # v77 shared tab identity
     assert "fetchJsonWithTimeout('/api/state?client_id='" in PAGE
     assert "fetchJsonWithTimeout(\n      '/api/screen-info" in PAGE
     assert "requestAnimationFrame" in PAGE

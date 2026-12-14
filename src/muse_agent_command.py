@@ -30,6 +30,7 @@ from typing import Any
 from muse_agent_apps import AppsMixin
 from muse_agent_common import (AgentError,
     clamp_window_rect_to_monitor, is_protected_write_path)
+from muse_agent_snapshot import guard_requested
 
 COMMAND_VERBS = {
     "catalog": "Command/macro verbs, examples and templates",
@@ -58,6 +59,11 @@ COMMAND_VERBS = {
     "search": "Start-search replacement: resolve app catalog by query (never type into Start), launch=true opens best match",
     "launch_type": "Composite: launch + wait_for + snap/focus + paste + verify",
     "batch": "Alias of macro: semantic steps in one call, zero clicks",
+    "read_snapshot": "Read-before-act snapshot: semantic UIA + stable 2-frame hash + OCR if available (honest if not)",
+    "zoom": "Momentary lens: zoom <visible text> (or zoom alone=last/foreground); native crop, then back to the exact previous view; Shift+click does the same",
+    "zoom_click": "Momentary lens + semantic click: zoom click <visible text>; read-before-act, re-read verify, then back to the exact previous view",
+    "mosaic": "Switch view to all screens mosaic (alias monitor=all); labels/bounds in result",
+    "monitor": "List monitors or switch view (mosaic/all/1/2/primary)",
     "ps": "Run PowerShell text/file (absolute interpreter resolver)",
     "shell": "Run cmd/batch text/file (honest error if cmd missing)",
 }
@@ -66,6 +72,9 @@ ALIASES = {"app": "apps", "installed": "apps", "start": "launch",
            "save": "write", "exec": "run", "powershell": "ps",
            "cmd": "shell",
            "complete": "suggest", "autocomplete": "suggest", "batch": "macro",
+           "snapshot": "read_snapshot", "observe": "read_snapshot",
+"mosaico": "mosaic", "schermi": "mosaic",
+           "lens": "zoom", "lente": "zoom", "lens_click": "zoom_click",
            "start_search": "search", "find_app": "search",
            "app_search": "search", "cerca": "search"}
 
@@ -111,6 +120,30 @@ def re_split_words(text):
 
 
 class CommandMixin:
+    def _read_before_act_guard(self, action, payload):
+        """Guard v77-A; mixin standalone (test fake) senza snapshot:
+        nessun guard richiesto = None, guard richiesto senza
+        lettore = stop onesto, mai azione alla cieca."""
+        fn = getattr(self, "read_before_act_guard", None)
+        if callable(fn):
+            return fn(action, payload)
+        if guard_requested(payload):
+            raise AgentError(
+                "Read-before-act STOP: snapshot non disponibile "
+                "in questo contesto; nessuna azione eseguita", 409,
+                details={"kind": "read_before_act_unreadable",
+                         "executed": False, "action": action})
+        return None
+
+    def _concrete_monitor_value(self, value=None):
+        fn = getattr(self, "concrete_monitor", None)
+        if callable(fn):
+            return fn(value)
+        selected = str(value or getattr(
+            getattr(self, "config", None), "monitor", "") or "all")
+        return "primary" if selected in {
+            "all", "mosaic", "mosaico"} else selected
+
     @staticmethod
     def _unwrap(result: Any) -> dict[str, Any]:
         """_perform_guarded restituisce envelope {ok,action,result}.
@@ -153,6 +186,23 @@ class CommandMixin:
                 "modifier_combo_no_char_leak": True,
                 "start_search_via_command": True,
                 "screenshot_foreground_verify": True,
+                "mosaic_default_view": True,
+                "mosaic_alias": "mosaic=all",
+                "global_coordinates": "virtual_screen_pixels",
+                "read_before_act": True,
+                "read_snapshot_verb": True,
+                "stable_frame_2_hash": True,
+                "ocr_if_available_honest": True,
+                "lens_zoom_no_coordinates": True,
+                "lens_zoom_no_hud_controls": True,
+                "lens_native_crop": True,
+                "zoom_click_semantic_verified": True,
+                "lens_transient": True,
+                "lens_gesture": "Shift+click",
+                "lens_return_view": "previous",
+                "lens_return_previous_view": True,
+                "lens_dezoom_restores_exact_previous_view": True,
+                "mosaic_two_monitors_default": True,
             },
             "verbs": [{"verb": k, "description": v}
                       for k, v in COMMAND_VERBS.items()],
@@ -161,7 +211,16 @@ class CommandMixin:
                 {"action": "command", "verb": "apps",
                  "args": {"query": "blocco note"}},
                 {"action": "command", "verb": "launch",
-                 "args": {"app": "Blocco note", "monitor": "1"}},
+                 "args": {"app": "Blocco note", "monitor": "mosaic"}},
+                {"action": "command", "text": "zoom Save"},
+                {"action": "command", "text": "zoom click Save"},
+                {"action": "command", "verb": "zoom",
+                 "args": {"text": "Save", "click": True}},
+                {"action": "command", "verb": "read_snapshot",
+                 "args": {"expected_text": "Blocco note"}},
+                {"action": "command", "verb": "launch",
+                 "args": {"app": "Blocco note",
+                          "expected_window": {"title": "Blocco note"}}},
                 {"action": "command", "text": "apps blocco note"},
                 {"action": "command", "text": "write C:\\tmp\\a.txt :: ciao"},
                 {"action": "command", "verb": "launch", "dry_run": True,
@@ -270,6 +329,15 @@ class CommandMixin:
             return verb, {"query": rest}
         if verb == "search":
             return verb, {"query": rest}
+        if verb in {"zoom", "zoom_click"}:
+            click = verb == "zoom_click"
+            text = rest
+            if text.lower().startswith("click "):
+                click, text = True, text[6:].strip()
+            elif text.lower() == "click":
+                click, text = True, ""
+            return ("zoom_click" if click else "zoom"), {
+                "text": text, "click": click}
         if verb == "launch":
             return verb, {"app": rest}
         if verb in {"open", "list", "read", "script"}:
@@ -284,8 +352,13 @@ class CommandMixin:
             bits = rest.split(None, 1)
             return verb, {"command": bits[0] if bits else "",
                           "path": bits[1] if len(bits) > 1 else ""}
-        if verb in {"windows", "status", "catalog"}:
+        if verb in {"windows", "status", "catalog", "mosaic",
+                    "read_snapshot", "zoom", "zoom_click"}:
+            if verb in {"zoom", "zoom_click"}:
+                return verb, {"text": "", "click": verb == "zoom_click"}
             return verb, {}
+        if verb == "monitor":
+            return verb, {"monitor": rest} if rest else {}
         close = difflib.get_close_matches(verb, COMMAND_VERBS, n=3)
         raise AgentError(
             f"Verbo testo non supportato: {verb}."
@@ -662,7 +735,34 @@ class CommandMixin:
         digest = self._idem_check(idem_key, payload) if not dry_run else None
         if isinstance(digest, dict):
             return digest
-        if verb == "catalog":
+        # v77-A read-before-act per comando: snapshot semantico +
+        # frame stabile + expected_*; stop dichiarato, zero effetti.
+        # Dry-run e meta-verbi non leggono lo schermo.
+        guard_report = None
+        if not dry_run and verb not in {
+                "catalog", "suggest", "read_snapshot", "mosaic",
+                "monitor", "zoom", "zoom_click"}:
+            guard_payload = {**payload, "args": args,
+                             "monitor": monitor}
+            guard_report = self._read_before_act_guard(
+                "command", guard_payload)
+        if verb == "read_snapshot":
+            snapshot = self.read_snapshot(
+                {**args, "monitor": monitor})
+            result = self._command_wrap(verb, {
+                "snapshot": snapshot,
+                "verified": bool(snapshot["verified"]),
+                "readable": bool(snapshot["readable"])}, started)
+        elif verb in {"mosaic", "monitor"}:
+            wanted = ("all" if verb == "mosaic" else str(
+                args.get("monitor") or monitor or ""))
+            if wanted:
+                out = self.switch_monitor(wanted)
+            else:
+                out = self.list_monitors_action()
+            result = self._command_wrap(
+                verb, {**out, "verified": True}, started)
+        elif verb == "catalog":
             result = self._command_wrap(verb, self.command_catalog(),
                                         started)
         elif verb == "suggest":
@@ -688,7 +788,7 @@ class CommandMixin:
         elif verb == "undo":
             result = self._command_wrap(verb, self._undo(args), started)
         elif verb in {"wait_for", "snap", "paste", "screenshot",
-                      "launch_type", "search"}:
+                      "launch_type", "search", "zoom", "zoom_click"}:
             result = self._command_wrap(
                 verb, self._convenience(verb, args, monitor), started)
         elif verb in {"focus", "move", "window"}:
@@ -698,8 +798,8 @@ class CommandMixin:
                 # v73: focus must land visible on the selected
                 # monitor; clamp/move first if mostly outside it.
                 moved = None
-                target_monitor = str(args.get("monitor") or monitor
-                                     or getattr(getattr(self, "config", None), "monitor", "1"))
+                target_monitor = self._concrete_monitor_value(
+                    args.get("monitor") or monitor)
                 try:
                     bounds = self.monitor_bounds(target_monitor)
                     clamped = clamp_window_rect_to_monitor(window, bounds)
@@ -724,7 +824,8 @@ class CommandMixin:
                                         and fg_ok)}
             elif verb == "move":
                 out = self.move_window_to_monitor(
-                    handle, str(args.get("monitor") or monitor or "1"),
+                    handle, self._concrete_monitor_value(
+                        args.get("monitor") or monitor),
                     expected_title=str(window.get("title") or ""),
                     expected_process=str(window.get("process_name") or ""))
                 out = {**out, "window": window}
@@ -736,6 +837,11 @@ class CommandMixin:
             result = self._command_wrap(verb, out, started)
         else:
             result = self._command_mapped(verb, args, monitor, started)
+        if guard_report is not None and isinstance(result, dict):
+            result["read_before_act"] = guard_report
+            inner = result.get("result")
+            if isinstance(inner, dict):
+                inner["read_before_act"] = guard_report
         self._idem_save(idem_key, digest, result)
         return result
 
@@ -1241,7 +1347,7 @@ class CommandMixin:
         moved, warning = None, ""
         try:
             moved = self.move_window_to_monitor(
-                handle, str(monitor or "1"),
+                handle, self._concrete_monitor_value(monitor),
                 expected_title=str(window.get("title") or ""),
                 expected_process=str(window.get("process_name") or ""))
         except Exception as exc:
@@ -1286,12 +1392,18 @@ class CommandMixin:
                     "verb": "launch",
                     "args": {"app": query,
                              "monitor": args.get("monitor")
-                             or monitor or "1"}})
+                             or monitor or "all"}})
                 out["launch_result"] = launched
                 out["verified"] = bool(launched.get("ok"))
             return out
+        if verb in {"zoom", "zoom_click"}:
+            return self.zoom_lens({**args, "verb": verb,
+                                   "monitor": args.get("monitor") or monitor})
         if verb == "screenshot":
-            target_monitor = str(args.get("monitor") or monitor or "1")
+            target_monitor = str(args.get("monitor") or monitor
+                                 or getattr(getattr(
+                                     self, "config", None),
+                                     "monitor", "all"))
             bring = bool(args.get("bring_to_front")
                          or args.get("focus") or args.get("title")
                          or args.get("process")
@@ -1333,7 +1445,8 @@ class CommandMixin:
                 time.sleep(0.25)
         if verb == "snap":
             window = self._resolve_window(args)
-            target = str(args.get("monitor") or monitor or "1")
+            target = self._concrete_monitor_value(
+                args.get("monitor") or monitor)
             out = self._bring_foreground_verified(window, target)
             return {**out, "monitor": target, "clicks_after": 0}
         if verb == "paste":
@@ -1374,7 +1487,8 @@ class CommandMixin:
             steps.append({"verb": "snap", "args": {
                 "title": args.get("title") or "",
                 "process": args.get("process") or "",
-                "monitor": args.get("monitor") or monitor or "1"}})
+                "monitor": self._concrete_monitor_value(
+                    args.get("monitor") or monitor)}})
         if args.get("text"):
             steps.append({"verb": "paste",
                           "args": {"text": args["text"],
@@ -1382,7 +1496,7 @@ class CommandMixin:
                                                   or args.get("enter"))}})
         if args.get("verify_screenshot", True):
             steps.append({"verb": "screenshot", "args": {
-                "monitor": args.get("monitor") or monitor or "1",
+                "monitor": args.get("monitor") or monitor or "all",
                 "title": args.get("title") or "",
                 "process": args.get("process") or "",
                 "bring_to_front": bool(args.get("title")
@@ -1404,6 +1518,11 @@ class CommandMixin:
         digest = self._idem_check(idem_key, payload) if not dry_run else None
         if isinstance(digest, dict):
             return digest
+        # v77-A: guard a livello macro (una lettura prima del
+        # primo passo); i passi possono dichiarare il proprio.
+        macro_guard = None
+        if not dry_run:
+            macro_guard = self._read_before_act_guard("macro", payload)
         results = []
         for index, step in enumerate(steps):
             if not isinstance(step, dict):
@@ -1475,6 +1594,7 @@ class CommandMixin:
             "results": results,
             "clicks_before_estimate": len(steps) * 2,
             "clicks_after": 0, "calls_after": 1,
+            "read_before_act": macro_guard,
         }
         self._idem_save(idem_key, digest, out)
         return out

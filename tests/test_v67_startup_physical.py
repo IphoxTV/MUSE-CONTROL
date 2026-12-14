@@ -87,8 +87,8 @@ class V67Tests(unittest.TestCase):
             self.assertFalse(a.physical_input_state()["physical_armed"])
 
     def test_start_page_guide_version(self):
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
         self.assertIn("--enable-physical-input-start", START_BAT)
         self.assertIn("ARMED from the start with no expiry", START_BAT)
         self.assertNotIn("maybeOpenOnboarding", PAGE)

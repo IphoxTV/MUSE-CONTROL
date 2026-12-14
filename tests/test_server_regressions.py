@@ -304,8 +304,11 @@ class CaptureMetricsCoordinateTest(unittest.TestCase):
             agent = make_agent(Path(tmp))
             agent._full_screens["1"] = {"left": 1920, "top": 0,
                                         "width": 1920, "height": 1080}
+            # v77-A default mosaico: qui il crop e' esplicito su
+            # Monitor 1 (coordinate crop del singolo schermo).
             region = agent.set_capture_region(
-                {"x_percent": 50, "y_percent": 50, "fraction": 0.4})
+                {"monitor": "1", "x_percent": 50, "y_percent": 50,
+                 "fraction": 0.4})
             self.assertTrue(region["crop_applied"])
             self.assertEqual(region["monitor_bounds"]["width"], 1920)
             view = region["view_bounds"]
@@ -315,9 +318,11 @@ class CaptureMetricsCoordinateTest(unittest.TestCase):
             self.assertEqual(absolute, (1920 + 960, 540))
             # Secondo crop: base monitor intero, non crop-di-crop.
             again = agent.set_capture_region(
-                {"x_percent": 50, "y_percent": 50, "fraction": 0.4})
+                {"monitor": "1", "x_percent": 50, "y_percent": 50,
+                 "fraction": 0.4})
             self.assertEqual(again["region"], region["region"])
-            cleared = agent.set_capture_region({"clear": True})
+            cleared = agent.set_capture_region(
+                {"monitor": "1", "clear": True})
             self.assertFalse(cleared["crop_applied"])
             self.assertEqual(cleared["view_bounds"]["width"], 1920)
             data, info = agent.capture_frame("1")

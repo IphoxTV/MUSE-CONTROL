@@ -81,7 +81,7 @@ def make_agent(tmp):
 
 def test_contract_covers_all_supported_actions():
     assert set(ACTION_CONTRACTS) == set(agent.SUPPORTED_ACTIONS)
-    assert len(ACTION_CONTRACTS) == 86
+    assert len(ACTION_CONTRACTS) == 90
     for action in agent.SUPPORTED_ACTIONS:
         validate_payload(action, {"action": action,
                                   **SAMPLES.get(action, {})})

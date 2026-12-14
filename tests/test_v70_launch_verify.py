@@ -273,9 +273,9 @@ class V71LaunchVerifyTests(unittest.TestCase):
         self.assertTrue(features["launch_verify_process_title_match"])
         self.assertTrue(features["launch_slow_or_tray_declared"])
         self.assertTrue(features["macro_launch_recheck"])
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
-        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
         self.assertIn("slow or tray", README.lower())
         self.assertIn("existing window", GUIDE.lower())
 

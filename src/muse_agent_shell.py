@@ -1629,7 +1629,11 @@ class ShellMixin:
         self._require_input()
         if platform.system() != "Windows":
             raise AgentError("Spostamento finestra disponibile solo su Windows")
-        selected = self.normalize_monitor(monitor)
+        requested = self.normalize_monitor(monitor)
+        # v77-A: vista mosaico -> finestra sul primario concreto.
+        selected = (self.concrete_monitor(requested)
+                    if hasattr(self, "concrete_monitor")
+                    else requested)
         # Monitor intero, mai la regione crop attiva.
         bounds = self.monitor_bounds(selected)
         left, top = bounds["left"], bounds["top"]

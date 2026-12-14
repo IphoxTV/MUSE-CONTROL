@@ -1,4 +1,4 @@
-"""v76: no auto-reload; refresh/multi-tab share session/screen/state."""
+"""v77: no auto-reload; refresh/multi-tab share session/screen/state."""
 import os
 import sys
 import tempfile
@@ -27,10 +27,10 @@ def make_agent(tmp):
 
 class V76NoReloadMultiTab(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(APP_VERSION, "v76")
-        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
-        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
-        self.assertIn("CONTRACT_VERSION = 'v76.1'", PAGE)
+        self.assertEqual(APP_VERSION, "v80")
+        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertIn("CONTRACT_VERSION = 'v80.1'", PAGE)
 
     def test_no_automatic_reload_or_navigation(self):
         for forbidden in ("location.reload", "location.replace",
@@ -54,9 +54,9 @@ class V76NoReloadMultiTab(unittest.TestCase):
         self.assertIn("reconnectInPlace('bfcache-restore')", PAGE)
 
     def test_refresh_multitab_shared_state_page(self):
-        for needle in ("muse-control-shared-state-v76",
-                       "muse-control-client-id-v76",
-                       "BroadcastChannel('muse-control-v76')",
+        for needle in ("muse-control-shared-state-v80",
+                       "muse-control-client-id-v80",
+                       "BroadcastChannel('muse-control-v80')",
                        "adoptSharedState",
                        "server session is authoritative",
                        "stale saved monitor",

@@ -13,7 +13,8 @@ root/
     page.html            browser control page
     muse_agent_*.py      feature modules (command/macro, direct, input,
                          files, semantic, shell, apps, project, audit,
-                         recovery/session bootstrap reopening)
+                         recovery/session bootstrap reopening,
+                         snapshot: mosaic view + read-before-act + lens zoom)
     muse_capture.py      DXGI/GDI monitor capture
     muse_uia.py          UI Automation worker client
     muse_uia_worker.ps1  UI Automation worker (PowerShell)
@@ -26,9 +27,10 @@ root/
     muse_ps_registry.py  registry of generated PowerShell payloads
   tests/               test_*.py suites, fixtures/, local E2E,
                        Windows smoke test
-  tools/               gate_local.py, Windows self-test
-                       (SELFTEST.bat, install/uninstall), payload dump,
-                       start scripts, demo desktop
+  tools/               gate_local.py, bench_capture.py (frame/JPEG
+                       performance, see docs/PERFORMANCE.md), Windows
+                       self-test (SELFTEST.bat, install/uninstall),
+                       payload dump, start scripts, demo desktop
   release/             make_release.py (allowlisted release zip)
   docs/                operator guide, structure, gates, audits and
                        research notes; layout.png is the README image

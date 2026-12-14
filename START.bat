@@ -1,15 +1,15 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title MUSE//CONTROL v76
+title MUSE//CONTROL v80
 if not exist src\agent.py (echo src\agent.py missing & pause & exit /b 1)
 if not exist src\page.html (echo src\page.html missing & pause & exit /b 1)
 if not exist src\muse_uia_worker.ps1 (echo src\muse_uia_worker.ps1 missing & pause & exit /b 1)
-for %%F in (muse_agent_common.py muse_agent_shell.py muse_agent_input.py muse_agent_files.py muse_agent_semantic.py muse_agent_apps.py muse_agent_ui_tree.py muse_agent_project.py muse_agent_audit.py muse_agent_direct.py muse_agent_command.py muse_capture.py muse_uia.py muse_uia_com.py muse_ps_registry.py muse_workspace.py muse_media.py muse_contract.py muse_win32_types.py muse_pointer.py muse_agent_recovery.py) do if not exist src\%%F (echo src\%%F missing & pause & exit /b 1)
-echo Starting MUSE//CONTROL v76...
+for %%F in (muse_agent_common.py muse_agent_shell.py muse_agent_input.py muse_agent_files.py muse_agent_semantic.py muse_agent_apps.py muse_agent_ui_tree.py muse_agent_project.py muse_agent_audit.py muse_agent_direct.py muse_agent_command.py muse_capture.py muse_uia.py muse_uia_com.py muse_ps_registry.py muse_workspace.py muse_media.py muse_contract.py muse_win32_types.py muse_pointer.py muse_agent_recovery.py muse_agent_snapshot.py) do if not exist src\%%F (echo src\%%F missing & pause & exit /b 1)
+echo Starting MUSE//CONTROL v80...
 echo Tab closed? Run START.bat again: if the agent is already running on port 47831 it reopens your tab authenticated instead of failing.
 echo Only close the old console first when updating to a new version folder.
-echo Monitor only, no onboarding wall: physical input ARMED from the start with no expiry, red top-right dot, click it to disarm. Whole PC enabled.
+echo All-screens mosaic view by default (monitor=all, alias mosaic). Monitor only, no onboarding wall: physical input ARMED from the start with no expiry, red top-right dot, click it to disarm. Whole PC enabled.
 echo Restrictions: registry and System32/SysWOW64/WinSxS are write-protected.
 echo To stop it: Ctrl+C or close this window.
 echo.
@@ -30,7 +30,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-%PYCMD% src\agent.py --enable-input --enable-physical-input-start --enable-write --enable-scripts --enable-clipboard --monitor 1 --open-browser --runtime-dir "%~dp0runtime"
+%PYCMD% src\agent.py --enable-input --enable-physical-input-start --enable-write --enable-scripts --enable-clipboard --monitor all --open-browser --runtime-dir "%~dp0runtime"
 set "EXITCODE=%ERRORLEVEL%"
 echo.
 echo Finished (exit code %EXITCODE%). If this run reopened the tab, the already-running agent keeps control.

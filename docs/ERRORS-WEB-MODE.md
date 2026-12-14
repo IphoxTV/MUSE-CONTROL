@@ -1,4 +1,4 @@
-# Web-mode errors and root fixes (v76)
+# Web-mode errors and root fixes (v80)
 
 Field errors reported while an assistant used MUSE//CONTROL through the
 browser page on the real PC, and the root fix for each. This file is the
@@ -328,3 +328,47 @@ typing (no recursion), clamp geometry, exact window resolution,
 focus/launch visibility, target restore rules, probe timeouts and
 force-fresh screenshot plumbing. Real-PC verification still happens
 only on the user's PC; local green tests are not a 9/10 claim.
+
+## 24. Mosaic readable for orientation, not small text (v78)
+
+Field finding: all-screens mosaic lets the web engine see every
+monitor, but downscaling makes small text unreadable before a click.
+Root fix: one semantic lens command, `zoom <visible text>` /
+`zoom click <visible text>`, with read-before-act built in. It
+resolves element/window/last/foreground target without caller
+coordinates or HUD controls, switches the stream to a native-pixel
+crop, returns the crop, and only then semantic-invokes and re-reads
+for `zoom click`. Ambiguous/missing/offscreen/unreadable = stop,
+zero click. Covered by `tests/test_v78_lens_zoom.py`.
+
+## 25. Lens must not replace the mosaic (v79)
+
+Field correction: a persistent zoom/crop view is not the maximum;
+the two monitors together are the working view. Root fix: mosaic
+(`monitor=all`) stays default, the top-right dot always offers one
+monitor or all together, and the lens is momentary only.
+`Shift+click` on the mosaic opens a native crop around that point;
+the next click (direct, physical, semantic or context menu), Esc,
+or Shift+click again returns to the mosaic, including on click
+error. The web command `zoom` / `zoom click <visible text>` keeps
+working and also restores the mosaic (`transient_lens:true`,
+`returned_to_mosaic:true`, `return_view:"mosaic"`); only an
+explicit `keep_lens:true` holds the crop. No big panels.
+Covered by `tests/test_v79_mosaic_lens_dot.py`.
+
+## 26. Dezoom forced the mosaic instead of the previous view (v80)
+
+Field correction: checking only “returned to mosaic” was not enough.
+If the chosen view before the lens was one single monitor, click/Esc
+dezoom must return to that exact monitor; only a previous mosaic
+returns to the mosaic. Root fix: the server snapshots the exact
+shared view (selected monitor plus any pre-existing capture region,
+its bound monitor and client) before the lens borrows the target
+screen, preserves that state through nested lens use, and restores
+it on click, click error, Esc and Shift+click toggle. Results declare
+`returned_to_previous_view:true`, `return_view:"monitor:<n>"` or
+`"mosaic"`, and `returned_to_mosaic` is true only for a previous
+mosaic. The page applies the server-restored state and uses its local
+remembered state only as a failure fallback, never a hard-coded
+mosaic. Covered by `tests/test_v80_dezoom_previous_view.py` and the
+local E2E for both single-monitor and mosaic dezoom.

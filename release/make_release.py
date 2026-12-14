@@ -38,7 +38,7 @@ ALLOWLIST = [
     "assets/physical-consent.png", "assets/macro.png",
     "assets/audit.png",
     "tools/start-windows.ps1", "tools/start-linux.sh",
-    "tools/demo_desktop.py", "tools/dump_ps_payloads.py",
+    "tools/demo_desktop.py", "tools/dump_ps_payloads.py", "tools/bench_capture.py", "docs/PERFORMANCE.md",
     "tools/gate_local.py", "tools/selftest_windows.py",
     "tools/SELFTEST.bat", "tools/install_selftest.bat",
     "tools/uninstall_selftest.bat",

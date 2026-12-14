@@ -307,7 +307,7 @@ class SharedTypeIdentityTests(unittest.TestCase):
         self.assertIn(str(ROOT / "src"), env["PYTHONPATH"])
 
     def test_version_v55(self):
-        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(APP_VERSION, "v80")
 
 
 if __name__ == "__main__":
