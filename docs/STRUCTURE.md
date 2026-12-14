@@ -12,7 +12,8 @@ root/
     agent.py             core server and action dispatch
     page.html            browser control page
     muse_agent_*.py      feature modules (command/macro, direct, input,
-                         files, semantic, shell, apps, project, audit)
+                         files, semantic, shell, apps, project, audit,
+                         recovery/session bootstrap reopening)
     muse_capture.py      DXGI/GDI monitor capture
     muse_uia.py          UI Automation worker client
     muse_uia_worker.ps1  UI Automation worker (PowerShell)

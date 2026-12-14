@@ -15,7 +15,7 @@ page. No VPS, no extra account, no open router ports.**
 </p>
 
 <p align="center"><em>Demo desktop in the development environment — the real
-control-page layout, not a live Windows desktop. Current release: v72.</em></p>
+control-page layout, not a live Windows desktop. Current release: v76.</em></p>
 
 ## Quickstart (60 seconds)
 
@@ -163,10 +163,20 @@ py -3 src\agent.py --enable-input --enable-write --enable-scripts --enable-clipb
 
 Add `--enable-physical-input-start` only if you want physical input
 armed from launch. Updating: close the old agent, extract the new
-version into a new folder, start `START.bat` from there. If port 47831
-is reported busy, an agent is already running — close its console
-window first; a second launch never silently attaches to the old
-instance.
+version into a new folder, start `START.bat` from there.
+
+**Tab closed / session lost?** Just run `START.bat` again: if the
+agent is already running on port 47831, it reopens your tab
+authenticated instead of failing on the busy port. Reopening
+`http://127.0.0.1:47831/` directly also works while the 30-day
+browser session lasts; if it expired or belongs to an older agent,
+you get a recovery page with the exact next step (never a bare
+`invalid_request`). Always use `127.0.0.1`, not `localhost` — the
+session cookie belongs to that exact address, and `localhost`
+navigation is redirected there. Only when updating versions do you
+close the old agent console first; a launch from a new folder never
+silently attaches to an old instance with a different token — it
+opens the recovery page and says so.
 
 ## FAQ
 

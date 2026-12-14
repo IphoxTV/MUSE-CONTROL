@@ -77,8 +77,9 @@ class TestKeyboardTargetLock(unittest.TestCase):
             # before, before-first-chunk, chunk1 ok; then the user switches
             # alla chat Brave: abort PRIMA del chunk 2.
             # raise probe + before + before-first-chunk + chunk1 ok
-            foregrounds = iter([dict(TARGET), dict(TARGET), dict(TARGET),
-                                dict(TARGET), dict(BRAVE_CHAT)])
+            # v75 focus verify/retry adds raise+require probes
+            # before typing: 7 target probes, then the switch.
+            foregrounds = iter([dict(TARGET)] * 7 + [dict(BRAVE_CHAT)])
             local._foreground_probe_identity = lambda: next(foregrounds)
             sent = []
 

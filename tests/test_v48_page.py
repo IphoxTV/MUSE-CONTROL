@@ -78,10 +78,10 @@ def _segment(start: str, end: str) -> str:
 
 # ---------------------------------------------------------------- statici
 def test_version_v48() -> None:
-    assert "<title>MUSE//CONTROL v72</title>" in PAGE
-    assert "PAGE_VERSION = 'v72'" in PAGE
-    assert "CONTRACT_VERSION = 'v72.1'" in PAGE
-    assert 'id="onboardingTitle">MUSE//CONTROL v72' in PAGE
+    assert "<title>MUSE//CONTROL v76</title>" in PAGE
+    assert "PAGE_VERSION = 'v76'" in PAGE
+    assert "CONTRACT_VERSION = 'v76.1'" in PAGE
+    assert 'id="onboardingTitle">MUSE//CONTROL v76' in PAGE
 
 
 def test_storage_v48_keys_and_safe_migration() -> None:
@@ -93,7 +93,7 @@ def test_storage_v48_keys_and_safe_migration() -> None:
                 "muse-control-client-id-v48"):
         assert key in PAGE, key
     # Default <=v47 non ereditati: legacy rimossi/invalidati.
-    assert 'muse-control-monitor-v72' in PAGE
+    assert 'muse-control-monitor-v76' in PAGE
     assert "ONBOARDING_LEGACY_KEYS" in PAGE
     assert "ONBOARDING_LEGACY_KEY + '-never'" not in PAGE
     assert "WS_OUTPUT_LEGACY_KEYS" in PAGE
@@ -318,7 +318,7 @@ def test_node_v48_behavior() -> None:
     harness = "\n".join(_function_source(name) for name in functions)
     harness += r"""
 const assert = require('node:assert');
-const PAGE_VERSION = 'v72';
+const PAGE_VERSION = 'v76';
 let windowsList = [{title:'MUSE//CONTROL v48', native_handle:99,
   is_control_window:true}];
 
@@ -420,7 +420,7 @@ assert.strictEqual(parseEditorDraft(JSON.stringify(
   {v:53, schema:'v53', text:'x', source:'file'})).schema, 'v53');
 assert.strictEqual(parseEditorDraft(JSON.stringify(
   {v:2, text:'x', source:'file'})).schema, 'legacy');
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v72';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v76';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48', 'muse-editor-draft'];
 const EDITOR_DRAFT_LEGACY_KEY = 'muse-editor-draft';
 const EDITOR_DRAFT_MAX = 200000;

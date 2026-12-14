@@ -114,8 +114,8 @@ class CommandTests(unittest.TestCase):
         contract.validate_payload("macro", {"action": "macro", "steps": [{"verb": "status"}]})
         self.assertIn('id="cmdInput"', PAGE)
         self.assertIn("action:'command'", PAGE)
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
 
 if __name__ == "__main__":
     unittest.main()

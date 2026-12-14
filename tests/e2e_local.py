@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """E2E locale riproducibile: Xvfb + demo_desktop + agente + Chromium.
 
-v72: no onboarding wall, only ONE top-right dot at rest (no fixed
+v76: no auto-reload (F5/Ctrl+R in local panels blocked, reconnect
+in place), refresh + second tab share session/monitor/state.
+v75: no onboarding wall, only ONE top-right dot at rest (no fixed
 labels) opening a small ordered menu; compact panels, collapsed JSON;
 physical input ARMED at startup with no expiry and disarmable from
 the menu; direct click/type, recovery opens HUD, error popup >=10s,
@@ -88,8 +90,15 @@ def main(argv: list[str]) -> int:
         errors: list[str] = []
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            page = browser.new_page(viewport={"width": 1366,
-                                              "height": 768})
+            context = browser.new_context(viewport={"width": 1366,
+                                                    "height": 768})
+            page = context.new_page()
+            # v75: no session yet -> clear recovery page, not a
+            # dead-end invalid_request.
+            page.goto(f"http://127.0.0.1:{PORT}/")
+            recovery_text = page.text_content("body") or ""
+            assert "agent is running" in recovery_text, recovery_text
+            assert "START.bat" in recovery_text, recovery_text
             page.on("console", lambda msg: errors.append(
                 f"console.{msg.type}: {msg.text}")
                 if msg.type == "error" else None)
@@ -98,6 +107,21 @@ def main(argv: list[str]) -> int:
             page.on("requestfailed", lambda req: errors.append(
                 f"requestfailed: {req.url}"))
             page.goto(f"http://127.0.0.1:{PORT}/?token={TOKEN}")
+            page.wait_for_function(
+                "() => document.getElementById('physicalConsent')"
+                ".dataset.state === 'approved'", timeout=15000)
+            # v75: tab closed, reopen bare address -> session
+            # cookie reconnects, control is not lost.
+            page.close()
+            page = context.new_page()
+            page.on("console", lambda msg: errors.append(
+                f"console.{msg.type}: {msg.text}")
+                if msg.type == "error" else None)
+            page.on("pageerror", lambda exc: errors.append(
+                f"pageerror: {exc}"))
+            page.on("requestfailed", lambda req: errors.append(
+                f"requestfailed: {req.url}"))
+            page.goto(f"http://127.0.0.1:{PORT}/")
             page.wait_for_function(
                 "() => document.getElementById('physicalConsent')"
                 ".dataset.state === 'approved'", timeout=15000)
@@ -153,6 +177,71 @@ def main(argv: list[str]) -> int:
             assert dots["menuState"] == "ARMED", dots
             assert not dots["consentVisible"], dots
             assert not dots["cmdVisible"], dots
+            # v76 no auto-reload: reload shortcuts in a local
+            # panel must not replace the document/tab.
+            page.evaluate("() => { window.__v76Marker = 'alive'; }")
+            page.keyboard.press("Control+k")
+            page.wait_for_timeout(300)
+            assert page.is_visible("#cmdPanel")
+            page.fill("#cmdInput", "status")
+            page.keyboard.press("F5")
+            page.keyboard.press("Control+r")
+            page.wait_for_timeout(700)
+            assert page.evaluate(
+                "() => window.__v76Marker") == "alive"
+            reconnect = page.evaluate(
+                "() => reconnectInPlace('e2e')")
+            assert reconnect["reconnected_in_place"] is True, reconnect
+            assert reconnect["no_auto_reload"] is True, reconnect
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
+            shared_before = page.evaluate("""() => ({
+              client: localStorage.getItem(
+                'muse-control-client-id-v76'),
+              shared: JSON.parse(localStorage.getItem(
+                'muse-control-shared-state-v76') || '{}'),
+              monitor: document.getElementById('screen').alt,
+            })""")
+            # Manual refresh recovers same session/screen/state.
+            page.reload()
+            page.wait_for_function(
+                "() => document.getElementById('physicalConsent')"
+                ".dataset.state === 'approved'", timeout=15000)
+            shared_after = page.evaluate("""() => ({
+              client: localStorage.getItem(
+                'muse-control-client-id-v76'),
+              shared: JSON.parse(localStorage.getItem(
+                'muse-control-shared-state-v76') || '{}'),
+              monitor: document.getElementById('screen').alt,
+            })""")
+            assert shared_after["client"] == shared_before["client"], (
+                shared_before, shared_after)
+            assert str(shared_after["shared"].get("monitor")) == str(
+                shared_before["shared"].get("monitor")), (
+                shared_before, shared_after)
+            # Second tab: same session, same screen, same state.
+            page2 = context.new_page()
+            page2.on("pageerror", lambda exc: errors.append(
+                f"pageerror tab2: {exc}"))
+            page2.goto(f"http://127.0.0.1:{PORT}/")
+            page2.wait_for_function(
+                "() => document.getElementById('physicalConsent')"
+                ".dataset.state === 'approved'", timeout=15000)
+            status2 = page2.evaluate("""async () => {
+              const r = await fetch('/api/status?client_id=' +
+                encodeURIComponent(localStorage.getItem(
+                  'muse-control-client-id-v76')) +
+                '&tab_id=e2e-tab-2', {cache:'no-store'});
+              return await r.json();
+            }""")
+            assert status2["shared_session"] is True, status2
+            assert status2["multi_tab"] is True, status2
+            assert status2["same_screen_all_tabs"] is True, status2
+            assert status2["no_auto_reload"] is True, status2
+            assert status2["active_tabs"] >= 2, status2
+            assert str(status2["selected_monitor"]) == str(
+                shared_after["shared"].get("monitor")), status2
+            page2.close()
             if shot_dir:
                 page.screenshot(path=str(shot_dir / "onboarding.png"))
                 page.screenshot(path=str(shot_dir / "monitor.png"))
@@ -269,7 +358,7 @@ def main(argv: list[str]) -> int:
             })""")
             assert not hud["hudClosed"], hud
             assert hud["workspace"] != "none", hud
-            assert "v72" in hud["status"], hud["status"][:300]
+            assert "v76" in hud["status"], hud["status"][:300]
             direct_log = page.text_content("#wsDirectLog") or ""
             assert direct_log.startswith("Last direct:"), direct_log
             assert "Direct" in direct_log, direct_log
@@ -436,7 +525,11 @@ def main(argv: list[str]) -> int:
         assert state.get("count", 0) >= 1, state
         assert "NoTarget" not in str(state.get("entry", "")), state
         assert "HelloV71" in str(state.get("entry", "")), state
-        real_errors = [e for e in errors if "409" not in e]
+        # 409 = declared conflicts; ui-tree/stream requestfailed =
+        # in-flight poll aborted by manual reload/tab close (v76).
+        real_errors = [e for e in errors if "409" not in e and not (
+            e.startswith("requestfailed:") and
+            ("/api/ui-tree" in e or "/api/stream.mjpg" in e or "/api/state" in e))]
         assert not real_errors, errors
         print(f"E2E OK count={state['count']} entry={state['entry']!r} "
               "errori JS=0")

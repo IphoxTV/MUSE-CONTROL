@@ -76,7 +76,7 @@ __all__ = [
 # --- Tetti duri (il chiamante può chiedere meno, mai di più) ----------------
 MAX_SEARCH_RESULTS = 500
 MAX_SEARCH_FILES = 50_000
-MAX_SEARCH_SECONDS = 30.0
+MAX_SEARCH_SECONDS = 8.0  # v73 hard cap: field regex search ran 22s
 MAX_SEARCH_FILE_BYTES = 2_000_000
 MAX_SNAPSHOT_ENTRIES = 1_000
 MAX_SNAPSHOT_FILES = 50_000
@@ -85,7 +85,7 @@ MAX_SNAPSHOT_SECONDS = 15.0
 # sul PC reale snapshot/ricerca a 50.000 file costavano secondi e output
 # troncati a valle; meglio fermarsi prima e dichiarare limiti e omessi.
 DEFAULT_SEARCH_FILES = 20_000
-DEFAULT_SEARCH_SECONDS = 8.0
+DEFAULT_SEARCH_SECONDS = 5.0
 DEFAULT_SNAPSHOT_FILES = 12_000
 DEFAULT_SNAPSHOT_SECONDS = 4.0
 MAX_READ_FILES = 20
@@ -2083,6 +2083,9 @@ class Workspace:
         deadline = time.monotonic() + seconds
         max_file_bytes = int(_clamp(max_file_bytes, 1_024,
                                     MAX_SEARCH_FILE_BYTES))
+        if regex:
+            # Streaming regex: never whole-file backtracking surface.
+            max_file_bytes = min(max_file_bytes, 512_000)
         per_file = int(_clamp(max_matches_per_file, 1, 200))
         preview_chars = int(_clamp(preview_chars, 40, 1_000))
         flags = 0 if case_sensitive else re.IGNORECASE
@@ -2118,7 +2121,7 @@ class Workspace:
             if is_dir:
                 continue
             relative = self._rel_fast(root, file_path)
-            if (scanned & 0x1F) == 0 and time.monotonic() > deadline:
+            if time.monotonic() > deadline:
                 state["truncated"] = True
                 state["reason"] = "limite tempo"
                 break
@@ -2187,19 +2190,27 @@ class Workspace:
                     continue
             if decoded is not None:
                 text, encoding, lossy_decode = decoded
-                if not pattern_text.search(text):
+                if not regex and not pattern_text.search(text):
                     continue
                 lines = [(line, encoding)
                          for line in text.split("\n")]
                 line_pattern = pattern_text
             else:
-                if not pattern.search(data):
+                if not regex and not pattern.search(data):
                     continue  # reject veloce: niente split in righe
                 lines = [(line.decode("utf-8", errors="replace"), None)
                          for line in data.split(b"\n")]
                 line_pattern = pattern_text
             found_here = 0
             for number, (line, encoding) in enumerate(lines, 1):
+                if (number & 0x3F) == 0 and time.monotonic() > deadline:
+                    state["truncated"] = True
+                    state["reason"] = "limite tempo"
+                    cap_reached = True
+                    break
+                if regex and len(line) > 10_000:
+                    _skip("regex_long_line")
+                    continue
                 if line_pattern.search(line):
                     if len(matches) >= max_results:
                         cap_reached = True

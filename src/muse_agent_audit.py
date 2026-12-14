@@ -1222,7 +1222,7 @@ class AuditRunner:
                     "mouse_restore", "physical_expires_in_seconds",
                     "physical_no_expiry", "physical_startup_enabled",
                     "physical_disarmable_by_user", "physical_consent_status")}
-                # v72: armed at START.bat startup/no expiry is expected.
+                # v73: armed at START.bat startup/no expiry is expected.
                 startup_armed = bool(state.get("physical_startup_enabled")
                     and state.get("physical_default")
                     == "physical-armed-at-startup")

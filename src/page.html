@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MUSE//CONTROL v72</title>
+<title>MUSE//CONTROL v76</title>
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
@@ -77,7 +77,7 @@
      micro pulsante; toolbar/status/chip/pannelli nascosti finche'
      non si apre il recupero. Interazione primaria diretta
      invisibile sull'immagine (direct_*), mai HUD per scrivere. */
-  /* v72: at rest ONE dot, top-right. It opens one small ordered
+  /* v75: at rest ONE dot, top-right. It opens one small ordered
      menu (recovery / commands / physical input / consent). Panels
      are compact, anchored top-right, one at a time, JSON collapsed:
      no fixed labels and no huge overlays over the monitor. The dot
@@ -607,7 +607,7 @@
 <div id="error" role="alert"></div>
 <div id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
   <div class="card">
-    <h1 id="onboardingTitle">MUSE//CONTROL v72</h1>
+    <h1 id="onboardingTitle">MUSE//CONTROL v76</h1>
     <ul>
       <li><strong>Monitor:</strong> click and type directly on the image.</li>
       <li><strong>Top-right dot:</strong> one dot opens a small menu: recovery, commands, physical input. No fixed labels at rest.</li>
@@ -654,7 +654,29 @@ function storageGet(key) {
 // chiave nuova = default nuovo, vecchie chiavi rimosse. Editor e
 // job migrano in modo sicuro nelle loro sezioni (contenuto sì,
 // fiducia/sha/stato/sorgente no: bozza legacy mai "corrente").
-const MONITOR_STORAGE_KEY = 'muse-control-monitor-v72';
+const MONITOR_STORAGE_KEY = 'muse-control-monitor-v76';
+const SHARED_STATE_KEY = 'muse-control-shared-state-v76';
+const NO_AUTO_RELOAD = true; // v76: reconnect in place, never reload
+function readSharedState() {
+  try {
+    const value = JSON.parse(safeStorage.get(
+      'localStorage', SHARED_STATE_KEY) || 'null');
+    return value && typeof value === 'object' ? value : {};
+  } catch (error) { return {}; }
+}
+function persistSharedState(patch) {
+  const next = {...readSharedState(), ...(patch || {}),
+    updated_at: Date.now(),
+    source_tab_id: (() => { try { return tabId; } catch (e) { return ''; } })()};
+  safeStorage.set('localStorage', SHARED_STATE_KEY,
+    JSON.stringify(next));
+  try {
+    if (sharedChannel) {
+      sharedChannel.postMessage({type:'shared-state', state:next});
+    }
+  } catch (error) {}
+  return next;
+}
 ['muse-control-monitor', 'muse-control-monitor-v48', 'muse-control-monitor-v50'].forEach(key => {
   safeStorage.remove('localStorage', key);
   safeStorage.remove('sessionStorage', key);
@@ -662,8 +684,11 @@ const MONITOR_STORAGE_KEY = 'muse-control-monitor-v72';
 function persistMonitor(value) {
   safeStorage.set('sessionStorage', MONITOR_STORAGE_KEY, value);
   safeStorage.set('localStorage', MONITOR_STORAGE_KEY, value);
+  persistSharedState({monitor:String(value)});
 }
-const savedMonitor = storageGet(MONITOR_STORAGE_KEY);
+const savedMonitor = storageGet(MONITOR_STORAGE_KEY) ||
+  safeStorage.get('localStorage', 'muse-control-monitor-v75') ||
+  readSharedState().monitor || null;
 let monitor = savedMonitor || '1';
 let switchGeneration = 0; // token: solo l'ultimo switch applica la risposta
 let statusSeq = 0, firstStatusDone = false;
@@ -744,7 +769,7 @@ let desktopUiaHereShown = 0, desktopUiaHereTotal = 0;
 let portaQuiRenderedWindows = []; // righe Porta qui davvero rese
 // v52 overlay classico: toggle persistito + dropdown collassati a
 // riposo. Espandere e' temporaneo (azione/Esc/toggle richiudono).
-let overlayEnabled = storageGet('muse-control-overlay-v72') === '1';
+let overlayEnabled = (storageGet('muse-control-overlay-v76') || safeStorage.get('localStorage','muse-control-overlay-v75')) === '1';
 let portaQuiExpanded = false, desktopExpanded = false;
 let launcherExpanded = false, menuStackExpanded = false;
 let portaQuiSummaryVisible = false;
@@ -811,7 +836,7 @@ function semanticFieldTargetOrWindow() {
   return freshSemanticTarget() || targetedWindowFieldIdentity();
 }
 let physicalArmed = false;
-let physicalExpiresAt = null; // v72: nessuna scadenza
+let physicalExpiresAt = null; // v75: nessuna scadenza
 let physicalExpiresIn = null;
 let physicalNoticeAt = 0;
 let physicalConsent = {status:'none'};
@@ -840,12 +865,18 @@ function syncPhysicalState(state) {
   }
   if (r.input_enabled !== undefined) inputEnabled = Boolean(r.input_enabled);
   if (r.physical_consent) physicalConsent = asObject(r.physical_consent);
-  // v72: physical_expires_in_seconds=null, consenso senza scadenza.
+  // v75: physical_expires_in_seconds=null, consenso senza scadenza.
   physicalExpiresIn = null;
   physicalExpiresAt = null;
   if (!physicalArmed && typeof lockedTypeTarget !== 'undefined' &&
-      lockedTypeTarget && typeof unlockTypeTarget === 'function') {
-    unlockTypeTarget('physical input disarmed');
+      lockedTypeTarget) {
+    // v76: disarm blocks use but preserves exact target identity,
+    // so refresh/another tab recovers it; typing still requires
+    // re-arm + exact foreground verification server-side.
+    typeTargetBlockedReason = 'physical input disarmed';
+    if (typeof renderTypeTargetIndicator === 'function') {
+      renderTypeTargetIndicator();
+    }
   }
   const toggle = document.getElementById('wsPhysicalToggle');
   const label = document.getElementById('wsPhysicalState');
@@ -923,7 +954,7 @@ function syncPhysicalState(state) {
 }
 let hudOpen = false;
 let lastDirectLogText = 'Last direct: none';
-// v72: one dot, one small menu, one compact panel at a time.
+// v75: one dot, one small menu, one compact panel at a time.
 function setControlMenu(open) {
   const menu = document.getElementById('controlMenu');
   const dot = document.getElementById('controlDot');
@@ -994,13 +1025,16 @@ function physicalPageAllowed(payload) {
 // fisico armato E foreground ancora uguale al target. Brave/chat/
 // MUSE//CONTROL/shell non sono mai target: default semantic_set_value.
 let lockedTypeTarget = null; // target_identity + lockedAt
-const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v72';
+const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v76';
 function persistTypeTarget() {
   if (lockedTypeTarget) {
+    const identity = typeTargetIdentity(lockedTypeTarget);
     safeStorage.set('localStorage', TYPE_TARGET_STORAGE_KEY,
-      JSON.stringify(typeTargetIdentity(lockedTypeTarget)));
+      JSON.stringify(identity));
+    persistSharedState({target:identity});
   } else {
     safeStorage.remove('localStorage', TYPE_TARGET_STORAGE_KEY);
+    persistSharedState({target:null});
   }
 }
 function restoreTypeTarget() {
@@ -1011,7 +1045,10 @@ function restoreTypeTarget() {
   let saved = null;
   try {
     saved = JSON.parse(safeStorage.get(
-      'localStorage', TYPE_TARGET_STORAGE_KEY) || 'null');
+      'localStorage', TYPE_TARGET_STORAGE_KEY) ||
+      safeStorage.get('localStorage',
+        'muse-control-type-target-v75') || 'null') ||
+      readSharedState().target || null;
   } catch (error) { saved = null; }
   if (!saved || !saved.native_handle) return null;
   const known = asObjectArray(windowsList).find(win =>
@@ -1392,11 +1429,22 @@ function safeId(prefix) {
 }
 ['muse-control-client-id', 'muse-control-client-id-v48'].forEach(key =>
   safeStorage.remove('sessionStorage', key));
-let clientId = storageGet('muse-control-client-id-v53');
-if (!clientId) {
-  clientId = safeId('client');
-  safeStorage.set('sessionStorage', 'muse-control-client-id-v53', clientId);
-}
+// v76 multi-tab: one shared client/session identity for every tab
+// (localStorage), plus a per-load tab id. Refresh recovers the same
+// client/monitor/target; another tab joins the same session/screen.
+let clientId = safeStorage.get('localStorage',
+    'muse-control-client-id-v76') ||
+  storageGet('muse-control-client-id-v53');
+if (!clientId) clientId = safeId('client');
+safeStorage.set('localStorage', 'muse-control-client-id-v76', clientId);
+safeStorage.set('sessionStorage', 'muse-control-client-id-v53', clientId);
+const tabId = safeId('tab');
+let sharedChannel = null;
+try {
+  if (typeof BroadcastChannel !== 'undefined') {
+    sharedChannel = new BroadcastChannel('muse-control-v76');
+  }
+} catch (error) { sharedChannel = null; }
 function newCommandId() { return safeId('cmd'); }
 function finiteOrNull(value) {
   // Numeri veri o stringhe numeriche pulite; ''/booleani/oggetti/NaN/
@@ -1859,7 +1907,7 @@ function showError(message) {
   errorEl.textContent = fmtText(message, 'Error');
   errorEl.style.display = 'block';
   clearTimeout(showError.timer);
-  showError.timer = setTimeout(() => errorEl.style.display = 'none', 10000); // v72 error popup: at least 10 seconds
+  showError.timer = setTimeout(() => errorEl.style.display = 'none', 10000); // v75 error popup: at least 10 seconds
 }
 // Un errore JS imprevisto non deve lasciare i controlli nascosti:
 // sblocca la geometria e ridisegna l'overlay con l'ultimo scan noto.
@@ -1896,10 +1944,10 @@ function engineLabel() {
     /fallback/i.test(screenInfo.captureMode || '');
   return fallback ? `⚠ fallback ${name}` : name;
 }
-const PAGE_VERSION = 'v72';
+const PAGE_VERSION = 'v76';
 let serverVersion = '', serverBuildHash = '', serverDiskMismatch = false;
 function versionBannerText() {
-  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v72';
+  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v76';
   if (serverVersion !== PAGE_VERSION) return ` · ⚠ agent version ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent and restart START.bat`;
   if (serverDiskMismatch) return ' · ⚠ files on disk differ from the running process (extracted over a live agent): restart START.bat';
   return ` · ${PAGE_VERSION}`;
@@ -2225,7 +2273,7 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
     return {response, data};
   } finally { clearTimeout(timer); }
 }
-const CONTRACT_VERSION = 'v72.1';
+const CONTRACT_VERSION = 'v76.1';
 // v62 deadline unica client/server: server direct <=18 s, pagina
 // 25 s (mai abort a 8 s mentre strategie touch/SC sono in corso).
 const ACTION_TIMEOUT_MS = {
@@ -2298,6 +2346,7 @@ async function postAction(payload, timeoutMs) {
     ...payload,
     command_id:newCommandId(), sent_at_ms:Date.now(),
     client_id:clientId,
+    tab_id:tabId,
     seq:++commandSeq
   };
   if (physicalArmed && ['click','double_click','mouse_move','mouse_down','mouse_up','scroll','type','key','key_down','key_up','context_menu','semantic_click','semantic_invoke','semantic_hover','semantic_expand','semantic_context_menu','raise_taskbar','dismiss_shell','alt_tab'].includes(payload.action)) {
@@ -2478,7 +2527,7 @@ function showDirectToast(text, bad) {
   el.style.display = 'block';
   clearTimeout(showDirectToast.timer);
   showDirectToast.timer = setTimeout(
-    () => { el.style.display = 'none'; }, bad ? 10000 : 4500); // v72 error popup >=10s
+    () => { el.style.display = 'none'; }, bad ? 10000 : 4500); // v75 error popup >=10s
 }
 let directProgressTimer = null;
 function clearDirectProgress() {
@@ -2889,8 +2938,10 @@ function resetViewStateForMonitorChange() {
   semanticSkippedCount = 0; semanticCapOmitted = 0;
   menuOmittedCount = 0; semanticOutsideCount = 0;
   menuOverlayInvalidatedAt = 0; menuOverlayInvalidatedReason = '';
-  if (typeof unlockTypeTarget === 'function') {
-    unlockTypeTarget('monitor changed');
+  if (typeof lockedTypeTarget !== 'undefined' && lockedTypeTarget) {
+    // v76: monitor switch/shared-tab adoption preserves the exact
+    // target identity; it is re-verified before any typing.
+    typeTargetBlockedReason = 'monitor changed; target preserved';
   }
   semanticComplete = null; semanticIncompleteReason = '';
   semanticError = ''; semanticTruncationReasons = [];
@@ -2979,7 +3030,7 @@ async function switchMonitorNow(next, seq = switchEnqueueSeq) {
   screenImg.alt = monitorLabel;
   if (streamPaused) screenImg.removeAttribute('src'); // niente frame vecchio
   renderSemantic(); setStatus();
-  startStream(); // indipendente da screen-info: non resta schermo vecchio
+  startStream(true); // monitor changed: reconnect stream in place
   loadScreenInfo(monitor).catch(() => {}); // retry interno con backoff
   setTimeout(() => refreshSemantic(true).catch(() => {}), 300);
   const activeTag = document.activeElement?.tagName || '';
@@ -3351,7 +3402,7 @@ function isSelfSemanticElement(item, label) {
     "clipboard (separata dall'editor file)",
     'copia clipboard in editor file',
     'nessun target — digita bloccato',
-    // v72 English labels (Italian above kept for cached pages).
+    // v75 English labels (Italian above kept for cached pages).
     'group', 'action', 'run', 'technical audit', 'audit… cancel',
     'hide panel', 'show panel', 'close tab', 'close editor',
     'close output', 'close clipboard', 'lock keyboard target',
@@ -4752,16 +4803,48 @@ async function refreshSemantic(force = false) {
   }
 }
 let streamRetryTimer = null, streamRetryAttempt = 0;
-let streamSeq = 0, lastStreamRestartAt = 0;
-function startStream() {
+let streamSeq = 0, lastStreamRestartAt = 0, streamMonitor = '';
+function startStream(force) {
   if (streamPaused) return; // in pausa resta l'ultimo frame congelato
-  // Contatore oltre al timestamp: due restart nello stesso ms
-  // producevano la stessa URL e il browser non ricaricava.
+  const wanted = String(monitor);
+  // v76: reconnect in place only. Repeated status/visibility calls
+  // for the same live monitor must not churn the MJPEG <img> (that
+  // looked like the tab/page reloading). Force is reserved for a
+  // real stream error/stall/monitor change.
+  if (!force && streamMonitor === wanted &&
+      screenImg.getAttribute('src')) return;
   streamSeq += 1;
+  streamMonitor = wanted;
   lastStreamRestartAt = Date.now();
   screenImg.src = '/api/stream.mjpg?monitor=' +
-    encodeURIComponent(monitor) + '&t=' + Date.now() + '-' + streamSeq;
+    encodeURIComponent(wanted) + '&client_id=' +
+    encodeURIComponent(clientId) + '&tab_id=' +
+    encodeURIComponent(tabId) + '&t=' + Date.now() + '-' + streamSeq;
 }
+function reconnectInPlace(reason) {
+  // v76: agent/stream/session hiccup != page reload. Refresh the
+  // stream and state inside this same tab/document.
+  if (streamRetryTimer) {
+    clearTimeout(streamRetryTimer); streamRetryTimer = null;
+  }
+  streamRetryAttempt = 0;
+  if (!document.hidden) startStream(true);
+  loadStatus().catch(() => {});
+  loadScreenInfo(monitor).catch(() => {});
+  if (typeof refreshFastState === 'function') {
+    refreshFastState().catch(() => {});
+  }
+  if (typeof refreshSemantic === 'function') {
+    refreshSemantic(true).catch(() => {});
+  }
+  return {reconnected_in_place:true, reason:reason || '',
+          no_auto_reload:NO_AUTO_RELOAD, tab_id:tabId,
+          client_id:clientId, monitor:String(monitor)};
+}
+window.addEventListener('online', () => reconnectInPlace('online'));
+window.addEventListener('pageshow', event => {
+  if (event.persisted) reconnectInPlace('bfcache-restore');
+});
 screenImg.addEventListener('load', () => { streamRetryAttempt = 0; });
 screenImg.addEventListener('error', () => {
   // Retry stream indipendente da screen-info/status, con backoff.
@@ -4771,7 +4854,7 @@ screenImg.addEventListener('error', () => {
   streamRetryAttempt += 1;
   streamRetryTimer = setTimeout(() => {
     streamRetryTimer = null;
-    if (!streamPaused && !document.hidden) startStream();
+    if (!streamPaused && !document.hidden) startStream(true);
   }, delay);
 });
 let statusInFlight = null;
@@ -4787,7 +4870,9 @@ async function loadStatusNow() {
   const seq = ++statusSeq;
   const started = performance.now();
   const {response, data: rawData} = await fetchJsonWithTimeout(
-    '/api/status', {cache:'no-store'}, 4000);
+    '/api/status?client_id=' + encodeURIComponent(clientId) +
+      '&tab_id=' + encodeURIComponent(tabId),
+    {cache:'no-store'}, 4000);
   if (!response.ok) {
     throw new Error(parseError(rawData, 'Status HTTP ' + response.status));
   }
@@ -4806,7 +4891,7 @@ async function loadStatusNow() {
   if (serverVersion && serverVersion !== PAGE_VERSION) {
     showError(`Agent ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent's black window and restart START.bat from the folder ${PAGE_VERSION}.`);
   } else if (!serverVersion) {
-    showError('Agent without a version (old process): close its black window and restart START.bat v72.');
+    showError('Agent without a version (old process): close its black window and restart START.bat v76.');
   } else if (serverDiskMismatch) {
     showError('Files on disk differ from the running process: restart START.bat (extracted over a live agent).');
   }
@@ -4825,30 +4910,21 @@ async function loadStatusNow() {
   if (Array.isArray(data.monitors)) populateMonitors(data.monitors, monitor);
   if (!firstStatusDone) {
     firstStatusDone = true;
-    // Primo load: un monitor salvato valido vince sul server (switch
-    // vero), non viene adottato quello del server sovrascrivendo la
-    // persistenza. Salvato invalido/assente: adotta il server.
-    const valid = savedMonitor && (savedMonitor === 'all' ||
-      savedMonitor === 'primary' ||
-      availableMonitors.some(m => fmtText(m && (m.number ?? m.id), '') === String(savedMonitor)));
-    if (valid && serverMonitor && String(savedMonitor) !== serverMonitor) {
-      inputEnabled = Boolean(data.input_enabled);
-      if (Array.isArray(data.roots) && data.roots.length) serverRoots = data.roots.map(root => fmtText(root, '')).filter(Boolean);
-      try {
-        await switchMonitor(savedMonitor);
-      } catch (error) {
-        // Salvato valido in elenco ma switch rifiutato: adotta il server.
-        monitor = serverMonitor;
-        persistMonitor(monitor);
-        showError('Saved monitor not applicable: ' + error.message);
-        startStream();
-        loadScreenInfo(monitor).catch(() => {});
-      }
-      return data;
-    }
+    // v76 refresh/multi-tab: the server session is authoritative.
+    // A stale saved monitor in this tab must never switch the
+    // shared screen away from the other tabs on refresh/reopen.
     if (serverMonitor) {
+      const changed = String(monitor) !== serverMonitor;
       monitor = serverMonitor;
       persistMonitor(monitor);
+      if (changed) {
+        syncCropState(null);
+        resetViewStateForMonitorChange();
+        startStream(true);
+        loadScreenInfo(monitor).catch(() => {});
+      }
+    } else if (savedMonitor) {
+      monitor = String(savedMonitor);
     }
   } else if (serverMonitor && serverMonitor !== monitor &&
              pendingMonitorValue === null && switchQueueDepth === 0 &&
@@ -4862,7 +4938,7 @@ async function loadStatusNow() {
     if (data.monitor_label) monitorLabel = fmtText(data.monitor_label, monitorLabel);
     populateMonitors(data.monitors || availableMonitors, monitor);
     renderSemantic();
-    startStream();
+    startStream(true);
     loadScreenInfo(monitor).catch(() => {});
     setTimeout(() => refreshSemantic(true).catch(() => {}), 300);
   }
@@ -4916,7 +4992,7 @@ function flushMove() {
   send({action:'mouse_move', x:point.x, y:point.y, monitor:point.monitor});
 }
 let activePointer = null; // {id, button, suppressUp, monitor}
-let pendingPhysicalClick = null; // v72: attesa doppio, mai down/up spezzati
+let pendingPhysicalClick = null; // v75: attesa doppio, mai down/up spezzati
 function cancelPendingPhysicalClick() {
   if (pendingPhysicalClick) clearTimeout(pendingPhysicalClick.timer);
   pendingPhysicalClick = null;
@@ -4991,7 +5067,7 @@ stage.addEventListener('pointerdown', event => {
   lastPoint = point;
   const button = buttonName(event);
   nextRightClick = false; // consumato da questo clic, qualunque esso sia
-  // v72 gesto fisico classico riconosciuto in pagina:
+  // v75 gesto fisico classico riconosciuto in pagina:
   // - destro/centrale: click atomico button=right/middle all'up,
   //   mai context_menu con Esc preventivo (menu non compariva);
   // - sinistro singolo: attesa 300 ms per distinguere doppio;
@@ -5179,7 +5255,7 @@ function typeTextChunks(text) {
   return chunks;
 }
 function sendTypeText(text) {
-  // v72 root fix: physical mode used to call itself forever
+  // v75 root fix: physical mode used to call itself forever
   // (RangeError: Maximum call stack size exceeded on the first
   // keystroke/paste while armed at startup). Iterative chunks only.
   text = String(text || '');
@@ -5226,6 +5302,7 @@ let imeComposing = false;
 let lastComposition = {text:'', at:0};
 let lastBeforeInput = {text:'', at:0};
 let lastPhysicalEditKey = {key:'', at:0};
+let lastModifierCombo = {key:'', at:0}; // v75 Alt+Z char-leak guard
 keys.addEventListener('compositionstart', () => { imeComposing = true; });
 keys.addEventListener('beforeinput', event => {
   if (imeComposing || event.isComposing ||
@@ -5237,6 +5314,14 @@ keys.addEventListener('beforeinput', event => {
   let text = '';
   if (event.inputType === 'insertText') {
     text = event.data || '';
+    // v75: Alt+Z inserted a bare "z": the browser can still fire
+    // insertText for the combo's main key. A shortcut is not text.
+    if (text && text.length === 1 &&
+        text.toLowerCase() === lastModifierCombo.key &&
+        Date.now() - lastModifierCombo.at < 300) {
+      keys.value = '';
+      return;
+    }
     // Alcuni browser rifanno insertText subito dopo compositionend.
     if (text && text === lastComposition.text &&
         Date.now() - lastComposition.at < 80) {
@@ -5280,6 +5365,9 @@ keys.addEventListener('input', () => {
       Date.now() - lastBeforeInput.at < 120) return;
   if (text === lastComposition.text &&
       Date.now() - lastComposition.at < 120) return;
+  if (text.length === 1 &&
+      text.toLowerCase() === lastModifierCombo.key &&
+      Date.now() - lastModifierCombo.at < 300) return;
   sendTypeText(text);
 });
 keys.addEventListener('compositionend', event => {
@@ -5299,6 +5387,10 @@ keys.addEventListener('paste', event => {
 const pressedRemoteKeys = new Set();
 function handleRemoteKeyDown(event) {
   if (imeComposing || event.isComposing || event.keyCode === 229) return;
+  if ((event.altKey || event.ctrlKey || event.metaKey) &&
+      event.key && event.key.length === 1) {
+    lastModifierCombo = {key:event.key.toLowerCase(), at:Date.now()};
+  }
   if (onboardingOpen) return;
   if (event.key === 'Escape' || event.key === 'F2') return; // globali sotto
   if (event.key === 'F8') {
@@ -5364,6 +5456,24 @@ function handleRemoteKeyDown(event) {
     return;
   }
   event.preventDefault();
+  if (!lockedTypeTarget) {
+    // v75: Enter (and other non-printables) with physical armed but
+    // no locked target used to send key_down without target_identity
+    // and was silently ignored/rejected. Direct key is safe/useful:
+    // server re-verifies the exact direct target, never generic
+    // foreground, user mouse untouched.
+    const mods = [];
+    if (event.ctrlKey) mods.push('ctrl');
+    if (event.altKey) mods.push('alt');
+    if (event.shiftKey && event.key.length > 1) mods.push('shift');
+    if (event.metaKey) mods.push('meta');
+    const main = event.key === ' ' ? 'space' : event.key;
+    if (!['Control','Alt','Shift','Meta','OS'].includes(main)) {
+      sendKeyCombo([...mods, main].join('+'))
+        .catch(error => showError(error.message));
+    }
+    return;
+  }
   if (!event.repeat) {
     pressedRemoteKeys.add(event.code || event.key);
     send({action:'key_down', key:event.key, code:event.code});
@@ -5404,6 +5514,121 @@ function isLocalKeyboardTarget(event) {
   if ((event.key === 'Enter' || event.key === ' ') && target.closest &&
       target.closest('#workspace button, #onboarding button')) return true;
   return false;
+}
+// v76 NO AUTO-RELOAD guard. The control document must never
+// navigate/reload itself: stream/session recovery is in place.
+// Browser reload shortcuts are swallowed in local fields/panels
+// (on the remote stage they are sent to the PC target instead);
+// dropped files, stray form submits and non-download anchors
+// cannot replace this tab. No beforeunload prompt is installed:
+// the user's own tab X / explicit Close tab still closes at once,
+// and a manual refresh recovers shared state (see docs).
+function isBrowserReloadShortcut(event) {
+  const key = String(event.key || '').toLowerCase();
+  return event.key === 'F5' ||
+    ((event.ctrlKey || event.metaKey) && key === 'r') ||
+    (event.altKey && (event.key === 'ArrowLeft' ||
+                      event.key === 'ArrowRight'));
+}
+window.addEventListener('keydown', event => {
+  if (!isBrowserReloadShortcut(event)) return;
+  const local = event.target !== keys &&
+    (isLocalKeyboardTarget(event) || onboardingOpen ||
+     isEditableField(event.target, true));
+  if (!local) return; // remote stage: handleRemoteKeyDown sends it
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) {
+    showError('Page reload blocked: MUSE//CONTROL reconnects ' +
+      'in place and keeps this tab/session.');
+  }
+}, true);
+document.addEventListener('submit', event => {
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+document.addEventListener('click', event => {
+  const anchor = event.target && event.target.closest
+    ? event.target.closest('a[href]') : null;
+  if (!anchor) return;
+  const href = anchor.getAttribute('href') || '';
+  if (anchor.hasAttribute('download') ||
+      href.startsWith('blob:') || href.startsWith('#')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  showError('Navigation blocked: MUSE//CONTROL stays in this tab.');
+}, true);
+['dragenter','dragover','dragleave','drop'].forEach(name => {
+  window.addEventListener(name, event => {
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+});
+window.addEventListener('mousedown', event => {
+  if (event.button === 3 || event.button === 4) {
+    event.preventDefault(); // mouse back/forward never leaves tab
+  }
+}, true);
+// Deliberately NO beforeunload handler/prompt: state is persisted
+// on pagehide, manual refresh recovers it, tab X closes at once.
+// v76 multi-tab adoption in place: monitor/target changes made in
+// another tab of the same session arrive via storage/Broadcast
+// and are applied without reloading this document.
+function adoptSharedState(state, source) {
+  const shared = asObject(state);
+  if (shared.source_tab_id && shared.source_tab_id === tabId) return;
+  const wantedMonitor = fmtText(shared.monitor, '');
+  if (wantedMonitor && wantedMonitor !== String(monitor) &&
+      pendingMonitorValue === null && switchQueueDepth === 0) {
+    monitor = wantedMonitor;
+    safeStorage.set('sessionStorage', MONITOR_STORAGE_KEY, monitor);
+    safeStorage.set('localStorage', MONITOR_STORAGE_KEY, monitor);
+    syncCropState(null);
+    resetViewStateForMonitorChange();
+    populateMonitors(availableMonitors, monitor);
+    syncMonitorSelect(monitor);
+    renderSemantic(); setStatus();
+    startStream(true);
+    loadScreenInfo(monitor).catch(() => {});
+  }
+  if ('target' in shared) {
+    if (!shared.target) {
+      if (lockedTypeTarget) {
+        lockedTypeTarget = null;
+        safeStorage.remove('localStorage', TYPE_TARGET_STORAGE_KEY);
+        renderTypeTargetIndicator();
+      }
+    } else {
+      safeStorage.set('localStorage', TYPE_TARGET_STORAGE_KEY,
+        JSON.stringify(shared.target));
+      if (!lockedTypeTarget ||
+          lockedTypeTarget.native_handle !==
+            fmtCount(shared.target.native_handle, 0)) {
+        lockedTypeTarget = null; // exact re-restore from windows
+        restoreTypeTarget();
+      }
+    }
+  }
+  if (source) loadStatus().catch(() => {});
+}
+window.addEventListener('storage', event => {
+  if (event.key === SHARED_STATE_KEY && event.newValue) {
+    try { adoptSharedState(JSON.parse(event.newValue), 'storage'); }
+    catch (error) {}
+  } else if (event.key === MONITOR_STORAGE_KEY && event.newValue) {
+    adoptSharedState({monitor:event.newValue}, 'storage');
+  } else if (event.key === TYPE_TARGET_STORAGE_KEY) {
+    adoptSharedState({target:event.newValue
+      ? JSON.parse(event.newValue) : null}, 'storage');
+  }
+});
+if (sharedChannel) {
+  sharedChannel.onmessage = event => {
+    const data = asObject(event.data);
+    if (data.type === 'shared-state') {
+      adoptSharedState(data.state, 'broadcast');
+    }
+  };
 }
 window.addEventListener('keydown', event => {
   if (event.target === keys || isLocalKeyboardTarget(event)) return;
@@ -5490,7 +5715,7 @@ window.addEventListener('keydown', event => {
     if (closeTopTemporaryPanel()) return;
     invalidateScanEpoch('escape');
     if (physicalArmed && lockedTypeTarget && !popupMenuOpen) {
-      // v72: Escape belongs to the locked keyboard target (e.g. cmd
+      // v75: Escape belongs to the locked keyboard target (e.g. cmd
       // cancelling a command); dismiss_shell alone never delivered it.
       send({action:'key', key:'Escape'})
         .catch(error => showError(error.message));
@@ -5555,9 +5780,7 @@ document.addEventListener('visibilitychange', () => {
     resetPointerState();
     send({action:'release_all'}).catch(() => {});
   } else if (!streamPaused) {
-    // Indipendenti: stream riparte anche se screen-info fallisce.
-    startStream();
-    loadScreenInfo().catch(() => {});
+    reconnectInPlace('tab-visible');
   }
 });
 
@@ -5782,7 +6005,7 @@ function refreshEditorLabel() {
 // salvati a ogni modifica/caricamento, ripristinati al reload.
 // Prima la bozza veniva scritta su pagehide e mai riletta: reload
 // = editor vuoto o restored-unknown senza sorgente.
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v72';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v76';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48',
   'muse-editor-draft'];
 const EDITOR_DRAFT_LEGACY_KEY = EDITOR_DRAFT_LEGACY_KEYS[0];
@@ -6368,7 +6591,7 @@ renderCmdTemplates();
 $('wsToggleOverlay').addEventListener('click', event => {
   overlayEnabled = !overlayEnabled;
   if (!overlayEnabled) collapseOverlayStacks();
-  safeStorage.set('localStorage', 'muse-control-overlay-v72',
+  safeStorage.set('localStorage', 'muse-control-overlay-v76',
     overlayEnabled ? '1' : '0');
   event.target.setAttribute('aria-pressed', String(overlayEnabled));
   // Stato derivato subito: niente status "overlay nascosto" stale
@@ -6439,6 +6662,11 @@ wsPath.addEventListener('input', () => {
 // v45: bozza completa (dirty/source/path) salvata a ogni modifica e
 // di nuovo su pagehide, ripristinata al reload da restoreEditorDraft.
 window.addEventListener('pagehide', () => {
+  try {
+    persistSharedState({monitor:String(monitor),
+      target:lockedTypeTarget
+        ? typeTargetIdentity(lockedTypeTarget) : null});
+  } catch (_) {}
   try { persistEditorDraft(); } catch (_) {}
   try { const img = $('screen'); if (img) img.removeAttribute('src'); } catch (_) {}
   try { if (typeof wsSocket !== 'undefined' && wsSocket) wsSocket.close(); } catch (_) {}
@@ -7199,13 +7427,26 @@ $('wsUpload').addEventListener('change', async event => {
     if (generation === wsGeneration) wsShow('Upload error: ' + error.message);
   }
 });
-$('wsDownload').addEventListener('click', () => {
+$('wsDownload').addEventListener('click', async () => {
   if (!wsPath.value.trim()) { wsShow('Error: empty file path'); return; }
   wsShow(`Download started: ${wsPath.value} (the page stays open)`);
-  const link = document.createElement('a');
-  link.href = '/api/download?path=' + encodeURIComponent(wsPath.value);
-  link.download = '';
-  document.body.appendChild(link); link.click(); link.remove();
+  try {
+    const response = await fetch('/api/download?path=' +
+      encodeURIComponent(wsPath.value), {cache:'no-store'});
+    if (!response.ok) {
+      throw new Error('Download HTTP ' + response.status);
+    }
+    const blob = await response.blob();
+    const name = wsPath.value.split(/[\\/]/).pop() || 'download';
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch (error) {
+    wsShow('Download error: ' + error.message +
+      ' (tab unchanged, no navigation)');
+  }
 });
 async function ensureProjectPathForRead(actionLabel) {
   // v50: Snapshot/Cerca/Audit non partono su un default vuoto o
@@ -9049,7 +9290,7 @@ async function refreshFastState() {
   fastInFlight = true;
   const started = performance.now();
   try {
-    const {response, data} = await fetchJsonWithTimeout('/api/state',
+    const {response, data} = await fetchJsonWithTimeout('/api/state?client_id=' + encodeURIComponent(clientId) + '&tab_id=' + encodeURIComponent(tabId),
       {cache:'no-store'}, 8000);
     if (!response.ok) return;
     if (seq !== fastSeq || switchToken !== switchGeneration) return;
@@ -9181,7 +9422,7 @@ function restartStreamIfStalled() {
   if (!lastFrameAt || now - lastFrameAt <= 10000) return;
   if (now - lastStreamRestartAt <= 10000) return;
   streamRetryAttempt += 1;
-  startStream();
+  startStream(true);
 }
 scheduleLabelTick();
 $('wsSwitchMonitor').addEventListener('click', () => {
@@ -9211,7 +9452,7 @@ $('wsMonitor').addEventListener('blur', () => {
 // v50: onboarding versionato. Il "non mostrare più" <=v48 NON
 // viene ereditato (guida/default vecchi non sopprimono la v50):
 // chiavi legacy rimosse, seen/never solo v50.
-const ONBOARDING_KEY = 'muse-control-onboarding-v72';
+const ONBOARDING_KEY = 'muse-control-onboarding-v76';
 const ONBOARDING_LEGACY_KEYS = ['muse-control-onboarding-v48',
   'muse-control-onboarding', 'muse-control-onboarding-v29'];
 ONBOARDING_LEGACY_KEYS.forEach(key => {
@@ -9250,7 +9491,7 @@ function closeOnboarding(never) {
 $('wsHelp').addEventListener('click', openOnboarding);
 $('onboardingClose').addEventListener('click', () => closeOnboarding(false));
 $('onboardingNever').addEventListener('click', () => closeOnboarding(true));
-// v72: nessun papiro/primo avvio automatico all'apertura plugin.
+// v75: nessun papiro/primo avvio automatico all'apertura plugin.
 // Init con retry indipendenti: status, screen-info e stream non si
 // bloccano a vicenda; il primo status valido applica il monitor salvato.
 (function init() {

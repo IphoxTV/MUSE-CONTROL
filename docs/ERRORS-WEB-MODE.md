@@ -1,4 +1,4 @@
-# Web-mode errors and root fixes (v72)
+# Web-mode errors and root fixes (v76)
 
 Field errors reported while an assistant used MUSE//CONTROL through the
 browser page on the real PC, and the root fix for each. This file is the
@@ -116,9 +116,214 @@ Metrics: typical launch+focus+type+verify flow was ~8 interactions
 (clicks/probes) across separate calls; now 1 call, 0 clicks
 (`clicks_before_estimate`/`clicks_after` in the result).
 
+## 11. `batch` / `ps` / `shell` out of contract (v73)
+
+- **Symptom:** natural aliases `batch`, `ps`, `shell` were rejected
+  as unknown/out-of-contract actions; `ps` as a command verb even
+  meant "windows".
+- **Fix:** one alias layer (`normalize_payload`) canonicalizes
+  `batch`→`macro`, `ps`/`powershell`→`run_script` (PowerShell),
+  `shell`/`cmd`→`run_script` (cmd), plus `write`/`search`/`paste`/
+  `enter`, in actions, command verbs and macro/sequence steps.
+  Contract summary declares `action_aliases`.
+
+## 12. PowerShell WinError 2 (v73)
+
+- **Symptom:** running PowerShell died `WinError 2` (file not found).
+- **Root cause:** bare `powershell.exe` name, dependent on PATH/cwd.
+- **Fix:** absolute resolver: System32/SysWOW64
+  `WindowsPowerShell/v1.0/powershell.exe`, then PowerShell 7 homes,
+  then PATH (`pwsh` included). Missing interpreter is an honest
+  `powershell_missing` error, nothing executed.
+
+## 13. `run_script` .ps1/.bat silent no-op (v73)
+
+- **Fix:** inline `powershell`/`cmd`/`bat`/`bash`/`python` and file
+  `.ps1`/`.bat`/`.cmd`/`.sh`/`.py` execute through a resolved
+  interpreter with `executed:true` + interpreter in the result.
+  No interpreter (e.g. `.bat` without cmd.exe) is an honest
+  `cmd_missing`/`powershell_missing` error, never a fake success.
+  `content`/`code`/`command` aliases feed the script text.
+
+## 14. `search_text` regex ran 22 s (v73)
+
+- **Root cause:** 30 s hard cap, deadline checked only on read
+  files, whole-file regex surface.
+- **Fix:** default budget 5 s, hard cap 8 s (`max_seconds` clamped),
+  deadline checked every walked file and every 64 lines, regex is
+  per-line streaming with 512 KB/file and 10,000-char/line caps
+  (long lines skipped and declared), `regex`/`max_results` exposed
+  in the contract. Truncation stays declared, totals stay honest.
+
+## 15. Write with `content` produced a 0-byte file (v73)
+
+- **Root cause:** only the `text` key was read; `{content: ...}`
+  silently wrote empty.
+- **Fix:** `content`/`body`/`data`/`code`/`command`/`script`
+  canonicalize to `text` for write/run/paste/type; disagreeing
+  aliases are a contract error, never a silent pick.
+
+## 16. Enter with no locked target ignored (v73)
+
+- **Root cause:** physical armed + no lock sent `key_down` without
+  `target_identity`, rejected/ignored.
+- **Fix:** non-printables (Enter first) go through `direct_key`;
+  the server re-verifies the exact direct target. Never generic
+  foreground, user mouse untouched. `action:"enter"` also works.
+
+## 17. Empty `paste` + submit pasted nothing, Enter ignored (v73)
+
+- **Fix:** empty text falls back to the Windows clipboard;
+  `submit`/`enter:true` sends Enter after pasting (also when the
+  clipboard was empty, so submit alone still submits). Empty paste
+  without submit is an honest `paste_empty` error. Result declares
+  `source`, `submitted`, `enter_sent`.
+
+## 18. Locked prompt lost text: inner focus gone (v74)
+
+- **Symptom:** keyboard target locked and window foreground, but
+  typed text never landed in the prompt.
+- **Root cause:** only the foreground window was verified; the
+  inner focus/caret (`hwndFocus`) could be elsewhere or nowhere.
+- **Fix:** `_keyboard_focus_probe` (GetGUIThreadInfo) +
+  `_ensure_keyboard_focus` retry (re-activate exact window,
+  AttachThreadInput + SetFocus child/root, re-probe, 3 attempts)
+  before typing/keys and between type chunks. Still unverified =
+  honest `keyboard_focus_lost` abort declaring `typed_chars`,
+  zero further chars. Direct typing posts to the real focus
+  child inside the locked root, re-resolved per chunk.
+
+## 19. Alt+Z inserted a bare "z" (v74)
+
+- **Symptom:** Alt+Z (APPLY/wrap toggle) typed the letter `z`.
+- **Root causes:** physical modifiers sent as generic VK in
+  separate SendInput batches; direct `WM_SYSKEYDOWN` used
+  `lParam=1` (no scan code, no Alt context bit 29); the page
+  could still fire `beforeinput insertText "z"` for the combo.
+- **Fix:** physical modifier combos are one atomic SendInput
+  batch (mods-down + main-down/up + mods-up) with real scan
+  codes; direct key messages carry proper lParam (scan, context
+  bit, previous/transition bits) and never post `WM_CHAR` with a
+  modifier; the page suppresses the combo main-key insertText/
+  input fallback for 300 ms. A shortcut is not text.
+
+## 20. Start search text never received (v74)
+
+- **Symptom:** typing into Windows Start/Search did nothing.
+- **Root cause:** Start/Search is an XAML shell surface; posted
+  `WM_CHAR`/direct typing is ignored, and it is a forbidden
+  physical keyboard target, so the text silently vanished.
+- **Fix:** direct typing to Start/Search/SearchHost is refused
+  honestly (`start_search_use_command`, zero chars) and the
+  command verb `search <query>` (aliases `start_search`,
+  `find_app`) resolves the installed-app catalog instead;
+  `search` with `launch=true` launches the best match. Never
+  type into Start/Search.
+
+## 21. Island window not foreground in Monitor 1 screenshot (v74)
+
+- **Symptom:** app running (swap/readback OK) but the Monitor 1
+  screenshot showed VS Code/chat covering the screen.
+- **Root cause:** `screenshot` captured the monitor without
+  bringing the target window foreground or verifying it.
+- **Fix:** `screenshot` with `title`/`process`/`native_handle`/
+  `bring_to_front` snaps the exact window to the monitor,
+  activates with retry and verifies foreground by exact handle
+  before capture; `verified`/`foreground_verified`/`window_visible_claim` are false
+  when foreground is not proven. `snap`/`focus` use the same
+  foreground proof; `launch_type` verify-screenshot brings its
+  window forward first.
+
+## 22. Tab closed: reopening 127.0.0.1:47831 lost control (v75)
+
+- **Symptom:** control tab closed / no tab attached; reopening
+  `http://127.0.0.1:47831/` gave an `invalid_request`-style dead
+  end and control looked lost, even with the agent still running.
+- **Root causes (session/token/origin, stacked):**
+  1. Session cookie lived only 24 h (`Max-Age=86400`) while the
+     token in `runtime/token.txt` is persistent: next-day reopen
+     was unauthenticated.
+  2. Bootstrap strips `?token=...` via redirect, so history only
+     kept the bare address; the 401 page then asked (in Italian)
+     for a token the user never sees, with no reason/next step.
+  3. Cookies are per-address: a session set on `127.0.0.1` is
+     invisible on `localhost`/`::1`, and vice versa (origin/host
+     mismatch looked like a broken agent).
+  4. Rerunning `START.bat` while the agent was alive died on
+     port-in-use (exit 3) and reopened **nothing** — the natural
+     recovery gesture was the one that failed.
+  5. Stale cookie (older folder/agent, regenerated token),
+     duplicated `token=` params (only the first was tried), one
+     malformed unrelated cookie breaking `SimpleCookie` parsing,
+     and bare 401/403 JSON with no recovery path all collapsed
+     into the same opaque refusal.
+- **Fix:** 30-day session cookie renewed on every page visit;
+  `missing_session` vs `stale_session` vs `bad_bootstrap_token`
+  distinguished; recovery page
+  (English) states the agent is running, why the session failed,
+  and the exact steps, and its form accepts the whole pasted
+  bootstrap address or the bare token; `localhost`/`::1` page
+  navigation redirects to canonical `127.0.0.1`; any matching
+  duplicated token wins; cookie extraction ignores unrelated
+  malformed cookies; stale cookie cleared, live session never
+  destroyed by a bad paste; unauthenticated `GET /api/health`
+  separates "agent down" from "session lost"; every 401/403/404
+  carries `session_recovery` details (`reason`, `canonical_url`,
+  `recovery_url`, `recovery_steps`) instead of a bare refusal.
+  `START.bat` rerun probes the port holder: same-token agent =
+  tab reopened authenticated, exit 0; different-token agent =
+  recovery page (`stale_agent`) + close-old-console instruction;
+  foreign program = declared, nothing claimed. Browser-open
+  failure prints the bootstrap address instead of a traceback.
+  Auth itself is **not** weakened: bare reopening without a valid
+  session still requires the token/START gesture.
+
+## 23. Tab disappeared / page reloaded itself; refresh and multi-tab lost state (v76)
+
+- **Symptom:** the attached control tab disappeared or appeared to
+  reload by itself; a manual refresh or a second tab could lose
+  the screen/monitor, physical ARMED state or locked target, and
+  tabs could fight over the selected monitor.
+- **Root causes found:** no `location.reload`/meta-refresh existed,
+  but reload shortcuts in local fields/panels (F5, Ctrl/Cmd+R,
+  Alt+arrows), dropped files, stray anchors/form submits and
+  download-error navigation could replace the document; repeated
+  stream restarts for the same monitor looked like a reload; the
+  first status let a stale saved monitor switch the shared server
+  screen; physical consent was bound to one `client_id`; disarm /
+  monitor change erased the exact target identity.
+- **Fix:** **no automatic reload, ever.** Reconnect is in place
+  (`reconnectInPlace`: stream + status + screen-info + state in
+  the same document) on stream error/stall, tab visible, online
+  and bfcache restore; same-monitor stream restarts are deduped.
+  A capture-phase guard blocks reload shortcuts in local
+  fields/panels (on the remote stage they go to the PC target),
+  form submits, non-download anchors, file drops and mouse
+  back/forward. Downloads use fetch+blob so an error response can
+  never navigate the tab. There is deliberately **no
+  `beforeunload` handler/prompt**: state persists on `pagehide`,
+  manual refresh recovers it and the tab X closes at once.
+- **Refresh / multi-tab recovery:** one shared authenticated
+  session and one shared screen for every tab. The server
+  selected monitor is authoritative on load/refresh (a stale tab
+  never switches it); monitor/target changes propagate in place
+  via `localStorage` shared state + `BroadcastChannel`; the
+  shared `client_id` lives in localStorage with a per-load
+  `tab_id`; physical consent belongs to the shared session (any
+  tab sees/uses ARMED, disarm in any tab disarms all); disarm and
+  monitor change preserve the exact target identity, re-verified
+  before typing. Status/fast-state/heartbeat expose
+  `shared_session`, `multi_tab`, `same_screen_all_tabs`,
+  `no_auto_reload`, `reconnect_in_place`,
+  `refresh_recovers_state`, `active_tabs` and `selected_monitor`.
+
 ## Verification
 
-Simulation tests in `tests/test_v72_web_mode_errors.py` cover chunked
+Simulation tests in `tests/test_v72_web_mode_errors.py`,
+`tests/test_v73_web_mode_errors.py`,
+`tests/test_v74_web_mode_errors.py` and
+`tests/test_v75_recovery.py` and
+`tests/test_v76_no_reload_multitab.py` cover chunked
 typing (no recursion), clamp geometry, exact window resolution,
 focus/launch visibility, target restore rules, probe timeouts and
 force-fresh screenshot plumbing. Real-PC verification still happens

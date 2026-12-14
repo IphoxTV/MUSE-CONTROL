@@ -1186,6 +1186,76 @@ class DirectMixin:
             verification="postmessage-accepted")
 
     # -- tastiera diretta ----------------------------------------------
+
+    _START_SEARCH_PROCESSES = {
+        "startmenuexperiencehost", "searchhost",
+        "shellexperiencehost", "textinputhost"}
+
+    @classmethod
+    def _is_start_search_identity(cls, identity) -> bool:
+        proc = normalize_process_name(
+            (identity or {}).get("process_name")
+            or (identity or {}).get("process") or "")
+        cls_name = str((identity or {}).get("class_name") or "")
+        return (proc in cls._START_SEARCH_PROCESSES
+                or cls_name in {"StartMenuExperienceHost",
+                                "SearchHost", "ShellExperienceHost"})
+
+    def _reject_start_search_typing(self, identity) -> None:
+        # v75: text typed into Start/Search (XAML shell) was
+        # silently never received. Honest refusal + command path:
+        # search resolves the app catalog, launch opens it.
+        if self._is_start_search_identity(identity):
+            raise AgentError(
+                "Start/Search does not receive typed text reliably; "
+                "nothing typed. Use command search <app> to resolve "
+                "the catalog, then launch <app>.",
+                409, details={
+                    "kind": "start_search_use_command",
+                    "typed_chars": 0, "leak_chars": 0,
+                    "mouse_used": False, "keyboard_used": False,
+                    "hint": "command verb search (catalog) or launch; "
+                            "never type into Start/Search"})
+
+    @staticmethod
+    def _key_lparam(scan: int, *, alt_down: bool = False,
+                    up: bool = False) -> int:
+        """WM_KEYDOWN/WM_SYSKEYDOWN lParam (v75).
+
+        Alt+Z used lParam=1 for every message: no scan code and
+        no context bit (29, Alt held), so apps translated it as a
+        bare "z" character. Proper bits: repeat=1, scan<<16,
+        context=Alt held, previous-state + transition on key-up.
+        """
+        value = 1 | ((int(scan) & 0xFF) << 16)
+        if alt_down:
+            value |= 1 << 29
+        if up:
+            value |= (1 << 30) | (1 << 31)
+        return value
+
+    def _direct_focus_child(self, user32, target) -> int:
+        """Child that really has inner focus inside the root.
+
+        v75: WM_CHAR to a stale child (prompt focus lost) vanished.
+        Prefer GetGUIThreadInfo hwndFocus when it belongs to the
+        locked root; else the recorded child if still a window;
+        else the root. Declared in the result as focus_child.
+        """
+        root = int(target["native_handle"])
+        recorded = int(target.get("child_handle") or 0)
+        try:
+            probe = self._keyboard_focus_probe(target)
+            focus = int(probe.get("focus_handle") or 0)
+            if focus and probe.get("verified") and user32.IsWindow(
+                    ctypes.c_void_p(focus)):
+                return focus
+        except Exception:
+            pass
+        if recorded and user32.IsWindow(ctypes.c_void_p(recorded)):
+            return recorded
+        return root
+
     def _direct_keyboard_target(self) -> dict[str, Any]:
         target = getattr(self, "_direct_target", None)
         if target and target.get("native_handle"):
@@ -1210,6 +1280,7 @@ class DirectMixin:
                                   target.get("title", ""),
                                   "process_name": process}
             if target:
+                self._reject_start_search_typing(target)
                 self._forbid_direct(target, "tastiera")
                 return target
         # Nessun clic diretto: foreground esplicito solo se non
@@ -1217,6 +1288,7 @@ class DirectMixin:
         foreground = self._foreground_identity() \
             if hasattr(self, "_foreground_identity") else {}
         if foreground and foreground.get("native_handle"):
+            self._reject_start_search_typing(foreground)
             self._forbid_direct(foreground, "tastiera foreground")
             target = {**foreground,
                       "child_handle": int(foreground["native_handle"]),
@@ -1237,10 +1309,7 @@ class DirectMixin:
             return self._direct_type_linux(text)
         target = self._direct_keyboard_target()
         user32 = self._direct_user32()
-        child = int(target.get("child_handle") or
-                    target["native_handle"])
-        if not user32.IsWindow(ctypes.c_void_p(child)):
-            child = int(target["native_handle"])
+        child = self._direct_focus_child(user32, target)
         if len(text) > 20000:
             raise AgentError("Testo troppo lungo (max 20000 caratteri)")
         sent = 0
@@ -1248,8 +1317,7 @@ class DirectMixin:
             if sent and sent % 256 == 0:
                 # Re-verify exact target between chunks (iterative).
                 target = self._direct_keyboard_target()
-                child = int(target.get("child_handle") or
-                            target["native_handle"])
+                child = self._direct_focus_child(user32, target)
             if char == "\r":
                 continue
             code = 0x0D if char == "\n" else ord(char)
@@ -1272,7 +1340,8 @@ class DirectMixin:
             keyboard_used=bool(text), typed_chars=sent, leak_chars=0,
             text_length=len(text),
             text_sha256=hashlib.sha256(text.encode()).hexdigest(),
-            type_source="direct", abort_reason="")
+            type_source="direct", abort_reason="",
+            focus_child=child, focus_verified=True)
 
     def direct_key(self, key: str) -> dict[str, Any]:
         self._require_input()
@@ -1283,8 +1352,7 @@ class DirectMixin:
             return self._direct_key_linux(raw)
         target = self._direct_keyboard_target()
         user32 = self._direct_user32()
-        child = int(target.get("child_handle") or
-                    target["native_handle"])
+        child = self._direct_focus_child(user32, target)
         parts = [p.strip().lower() for p in raw.replace("-", "+").split("+")
                  if p.strip()]
         mods, main = parts[:-1], parts[-1]
@@ -1302,18 +1370,36 @@ class DirectMixin:
         syskey = any(v == 0x12 for v in mod_vks)
         down_msg = WM_SYSKEYDOWN if syskey else WM_KEYDOWN
         up_msg = WM_SYSKEYUP if syskey else WM_KEYUP
+
+        def scan_of(code):
+            try:
+                return int(user32.MapVirtualKeyW(code, 0) or 0)
+            except Exception:
+                return 0
+
         posts = []
         for mod_vk in mod_vks:
-            posts.append(self._post(user32, child, down_msg, mod_vk, 1))
-        posts.append(self._post(user32, child, down_msg, vk, 1))
+            posts.append(self._post(
+                user32, child, down_msg, mod_vk,
+                self._key_lparam(scan_of(mod_vk),
+                                 alt_down=(mod_vk == 0x12))))
+        posts.append(self._post(
+            user32, child, down_msg, vk,
+            self._key_lparam(scan_of(vk), alt_down=syskey)))
+        # v75: never WM_CHAR with a modifier: Alt+Z is a shortcut,
+        # not the character "z" (char leak into the app).
         if not mods and len(main) == 1 and main.isprintable():
             posts.append(self._post(
-                user32, child, WM_CHAR, ord(main), 1))
-        posts.append(self._post(user32, child, up_msg, vk,
-                                1 | (0xC0000000)))
+                user32, child, WM_CHAR, ord(main),
+                self._key_lparam(scan_of(vk))))
+        posts.append(self._post(
+            user32, child, up_msg, vk,
+            self._key_lparam(scan_of(vk), alt_down=syskey, up=True)))
         for mod_vk in reversed(mod_vks):
-            posts.append(self._post(user32, child, up_msg, mod_vk,
-                                    1 | (0xC0000000)))
+            posts.append(self._post(
+                user32, child, up_msg, mod_vk,
+                self._key_lparam(scan_of(mod_vk),
+                                 alt_down=(mod_vk == 0x12), up=True)))
         if not all(posts):
             raise AgentError("PostMessage tasto diretto rifiutato", 500,
                              details={"kind": "direct_post_failed",
@@ -1322,6 +1408,7 @@ class DirectMixin:
         return self._direct_result(
             "postmessage-key", target=target, keyboard_used=True,
             key=raw, leak_chars=0, abort_reason="",
+            focus_child=child, char_posted=not bool(mods),
             verification="postmessage-accepted")
 
     # -- Linux demo/E2E: XSendEvent mirato, nessun warp ---------------
@@ -1597,7 +1684,8 @@ class DirectMixin:
                 keyboard_used=bool(text), typed_chars=sent,
                 leak_chars=0, text_length=len(text),
                 text_sha256=hashlib.sha256(text.encode()).hexdigest(),
-                type_source="direct", abort_reason="")
+                type_source="direct", abort_reason="",
+            focus_child=int(target.get("child_handle") or 0) or None, focus_verified=True)
         lib, display = self._x11()
         try:
             lib.XDefaultRootWindow.restype = ctypes.c_ulong
@@ -1622,7 +1710,8 @@ class DirectMixin:
             keyboard_used=bool(text), typed_chars=sent, leak_chars=0,
             text_length=len(text),
             text_sha256=hashlib.sha256(text.encode()).hexdigest(),
-            type_source="direct", abort_reason="")
+            type_source="direct", abort_reason="",
+            focus_child=int(target.get("child_handle") or 0) or None, focus_verified=True)
 
     def _direct_key_linux(self, raw):
         target = getattr(self, "_direct_target", None)

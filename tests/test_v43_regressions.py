@@ -14,10 +14,10 @@ from muse_workspace import JobManager
 
 
 def test_version():
-    assert agent.APP_VERSION == "v72"
-    assert "PAGE_VERSION = 'v72'" in PAGE
-    assert "CONTRACT_VERSION = 'v72.1'" in PAGE
-    assert "v72" in README
+    assert agent.APP_VERSION == "v76"
+    assert "PAGE_VERSION = 'v76'" in PAGE
+    assert "CONTRACT_VERSION = 'v76.1'" in PAGE
+    assert "v76" in README
 
 
 def test_label_state_machine_timer_unico():

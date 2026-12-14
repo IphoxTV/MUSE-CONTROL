@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""v72 compact UI: one top-right dot, small ordered menu, compact
+"""v75 compact UI: one top-right dot, small ordered menu, compact
 panels, collapsed JSON, no huge overlays.
 
-Field screenshot v72: command/consent panels were enormous and
+Field screenshot v75: command/consent panels were enormous and
 covered the screen. At rest there must be exactly one dot; recovery,
 commands and physical input live in one small ordered menu.
 """
@@ -112,9 +112,9 @@ class V71CompactUiTests(unittest.TestCase):
             direct = a._technical_audit_runner()._check_direct_primary_no_hud(
                 audit._Context(a, {}))
             self.assertEqual(direct["status"], "pass", direct)
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
-        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
         self.assertIn("single dot", README.lower())
         self.assertIn("collapsed", README.lower())
         self.assertIn("#controlDot", GUIDE)

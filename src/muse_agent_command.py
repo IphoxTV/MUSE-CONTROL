@@ -54,14 +54,20 @@ COMMAND_VERBS = {
     "wait_for": "Wait until a window title/process exists (no polling clicks)",
     "snap": "Snap a window visible on Monitor 1 (or chosen monitor) + focus",
     "paste": "Paste a whole text block in chunks to the direct target",
-    "screenshot": "Force-fresh screenshot metadata (no cached frame)",
+    "screenshot": "Force-fresh screenshot; with title/process, bring that window foreground first and verify it",
+    "search": "Start-search replacement: resolve app catalog by query (never type into Start), launch=true opens best match",
     "launch_type": "Composite: launch + wait_for + snap/focus + paste + verify",
     "batch": "Alias of macro: semantic steps in one call, zero clicks",
+    "ps": "Run PowerShell text/file (absolute interpreter resolver)",
+    "shell": "Run cmd/batch text/file (honest error if cmd missing)",
 }
 ALIASES = {"app": "apps", "installed": "apps", "start": "launch",
            "run-app": "launch", "ls": "list", "cat": "read",
-           "save": "write", "exec": "run", "ps": "windows",
-           "complete": "suggest", "autocomplete": "suggest", "batch": "macro"}
+           "save": "write", "exec": "run", "powershell": "ps",
+           "cmd": "shell",
+           "complete": "suggest", "autocomplete": "suggest", "batch": "macro",
+           "start_search": "search", "find_app": "search",
+           "app_search": "search", "cerca": "search"}
 
 COMMAND_TEMPLATES = [
     {"name": "installed-apps", "label": "Installed apps",
@@ -91,7 +97,7 @@ COMMAND_TEMPLATES = [
 _IDEM_TTL_S = 600.0
 _IDEM_CAP = 100
 _UNDO_CAP = 50
-# v72: OBS was visible after the old 3 s verifier had already failed
+# v73: OBS was visible after the old 3 s verifier had already failed
 # the macro. Slow apps get a real wait; a macro gets one extra recheck
 # before stop-on-error. Explicit verify_timeout_ms is always honoured.
 LAUNCH_VERIFY_DEFAULT_TIMEOUT_MS = 20000
@@ -143,6 +149,10 @@ class CommandMixin:
                 "focus_clamp_visible_monitor": True,
                 "exact_window_focus": True,
                 "screenshot_force_fresh": True,
+                "keyboard_focus_verify_retry": True,
+                "modifier_combo_no_char_leak": True,
+                "start_search_via_command": True,
+                "screenshot_foreground_verify": True,
             },
             "verbs": [{"verb": k, "description": v}
                       for k, v in COMMAND_VERBS.items()],
@@ -250,7 +260,15 @@ class CommandMixin:
                              details={"kind": "command_empty"})
         verb = ALIASES.get(parts[0].lower(), parts[0].lower())
         rest = " ".join(p.strip('"') for p in parts[1:])
+        if verb in {"ps", "shell", "script"}:
+            # Raw remainder, not shlex-stripped: code keeps quotes.
+            code = raw[len(parts[0]):].strip()
+            return verb, {"text": code}
+        if verb == "paste":
+            return verb, {"text": raw[len(parts[0]):].strip()}
         if verb == "apps":
+            return verb, {"query": rest}
+        if verb == "search":
             return verb, {"query": rest}
         if verb == "launch":
             return verb, {"app": rest}
@@ -308,7 +326,8 @@ class CommandMixin:
             return {"action": "read_text", "path": str(a.get("path") or "")}
         if verb == "write":
             return {"action": "write_text", "path": str(a.get("path") or ""),
-                    "text": str(a.get("text") or ""),
+                    "text": str(a.get("text") or a.get("content")
+                                or a.get("body") or ""),
                     "create_parent": bool(a.get("create_parent", True)),
                     "expected_sha256": str(a.get("expected_sha256") or ""),
                     "confirmation_token": str(a.get("confirmation_token") or "")}
@@ -322,10 +341,17 @@ class CommandMixin:
             return {"action": "run_project_command",
                     "command": str(a.get("command") or ""),
                     "path": str(a.get("path") or "")}
-        if verb == "script":
+        if verb in {"script", "ps", "shell"}:
+            lang = str(a.get("language") or a.get("lang") or "")
+            if verb == "ps" and not lang:
+                lang = "powershell"
+            if verb == "shell" and not lang:
+                lang = "cmd"
             return {"action": "run_script", "path": str(a.get("path") or ""),
-                    "text": str(a.get("text") or ""),
-                    "language": str(a.get("language") or ""),
+                    "text": str(a.get("text") or a.get("content")
+                                or a.get("code") or a.get("command")
+                                or a.get("script") or ""),
+                    "language": lang,
                     "args": list(a.get("args") or [])}
         if verb == "windows":
             return {"action": "list_windows", "force": bool(a.get("force", True))}
@@ -349,7 +375,7 @@ class CommandMixin:
                     return False
                 if not title:
                     return bool(proc)
-                # v72: substring focus opened the wrong app (e.g. a
+                # v73: substring focus opened the wrong app (e.g. a
                 # chat tab title containing the query). Exact title,
                 # or title starting with the query as a whole phrase.
                 return (wtitle == title or wtitle.startswith(title + " ") or wtitle.startswith(title + " -") or wtitle.startswith(title + " |") or (" " in title and (wtitle.endswith(" " + title) or (" - " + title) in wtitle)))
@@ -662,14 +688,14 @@ class CommandMixin:
         elif verb == "undo":
             result = self._command_wrap(verb, self._undo(args), started)
         elif verb in {"wait_for", "snap", "paste", "screenshot",
-                      "launch_type"}:
+                      "launch_type", "search"}:
             result = self._command_wrap(
                 verb, self._convenience(verb, args, monitor), started)
         elif verb in {"focus", "move", "window"}:
             window = self._resolve_window(args)
             handle = int(window["native_handle"])
             if verb == "focus":
-                # v72: focus must land visible on the selected
+                # v73: focus must land visible on the selected
                 # monitor; clamp/move first if mostly outside it.
                 moved = None
                 target_monitor = str(args.get("monitor") or monitor
@@ -686,9 +712,16 @@ class CommandMixin:
                 except Exception as exc:
                     moved = {"moved": False, "warning": str(exc)}
                 activation = self._activate_window_hwnd(handle)
+                if not activation.get("verified"):
+                    activation = self._activate_window_hwnd(handle)
+                fg = self._foreground_window()
+                fg_ok = bool(fg and int(fg.get("native_handle") or 0)
+                             == handle)
                 out = {"window": window, "activation": activation,
-                       "moved": moved,
-                       "verified": bool(activation.get("verified"))}
+                       "moved": moved, "foreground_window": fg,
+                       "foreground_verified": fg_ok,
+                       "verified": bool(activation.get("verified")
+                                        and fg_ok)}
             elif verb == "move":
                 out = self.move_window_to_monitor(
                     handle, str(args.get("monitor") or monitor or "1"),
@@ -1183,12 +1216,99 @@ class CommandMixin:
         }
 
 
+
+    def _foreground_window(self):
+        try:
+            probe = self._foreground_probe_identity()
+        except Exception:
+            probe = {}
+        if probe and probe.get("native_handle"):
+            return probe
+        try:
+            return next((w for w in self.list_windows()
+                         if w.get("foreground")), None)
+        except Exception:
+            return None
+
+    def _bring_foreground_verified(self, window, monitor):
+        """Snap to monitor + activate with retry + foreground proof.
+
+        v75 Island: screenshot showed VS Code/chat because the app
+        window was never brought foreground. Verified only when
+        GetForegroundWindow/list_windows says this exact handle.
+        """
+        handle = int(window["native_handle"])
+        moved, warning = None, ""
+        try:
+            moved = self.move_window_to_monitor(
+                handle, str(monitor or "1"),
+                expected_title=str(window.get("title") or ""),
+                expected_process=str(window.get("process_name") or ""))
+        except Exception as exc:
+            warning = str(exc)
+        activation = {}
+        fg = None
+        for _attempt in range(3):
+            activation = self._activate_window_hwnd(handle)
+            fg = self._foreground_window()
+            if fg and int(fg.get("native_handle") or 0) == handle:
+                break
+            time.sleep(0.12)
+        fg_ok = bool(fg and int(fg.get("native_handle") or 0) == handle)
+        return {"window": window, "moved": moved, "move_warning": warning,
+                "activation": activation, "foreground_window": fg,
+                "foreground_verified": fg_ok, "verified": fg_ok}
+
     def _convenience(self, verb, args, monitor):
-        """v72 AI-convenience: semantic composites, zero clicks."""
+        """AI-convenience: semantic composites, zero clicks."""
+        if verb == "search":
+            # v75: Start/Search typing silently never arrived.
+            # Resolve the installed-app catalog instead; optionally
+            # launch the best match. Zero keyboard, zero Start.
+            query = str(args.get("query") or args.get("app")
+                        or args.get("text") or "").strip()
+            if not query:
+                raise AgentError("search richiede query", 400,
+                                 details={"kind": "command_args_missing"})
+            catalog = self._unwrap(self._perform_guarded(
+                "app_catalog", {"action": "app_catalog",
+                                "query": query}))
+            apps = list(catalog.get("apps") or [])
+            out = {"query": query, "apps": apps[:12],
+                   "total": catalog.get("total", len(apps)),
+                   "best": apps[0] if apps else None,
+                   "start_typed": False, "keyboard_used": False,
+                   "verified": bool(apps), "clicks_after": 0,
+                   "hint": "launch <name> opens the match; never "
+                           "type into Start/Search"}
+            if args.get("launch") and apps:
+                launched = self.command({
+                    "verb": "launch",
+                    "args": {"app": query,
+                             "monitor": args.get("monitor")
+                             or monitor or "1"}})
+                out["launch_result"] = launched
+                out["verified"] = bool(launched.get("ok"))
+            return out
         if verb == "screenshot":
-            info = self.capture_screenshot(
-                str(args.get("monitor") or monitor or "1"))
-            return {**info, "force_fresh": True, "verified": True,
+            target_monitor = str(args.get("monitor") or monitor or "1")
+            bring = bool(args.get("bring_to_front")
+                         or args.get("focus") or args.get("title")
+                         or args.get("process")
+                         or args.get("native_handle"))
+            foreground = None
+            if bring:
+                window = self._resolve_window(args)
+                foreground = self._bring_foreground_verified(
+                    window, target_monitor)
+            info = self.capture_screenshot(target_monitor)
+            verified = True if foreground is None else bool(
+                foreground.get("foreground_verified"))
+            return {**info, "force_fresh": True, "verified": verified,
+                    "foreground": foreground,
+                    "foreground_verified": (
+                        None if foreground is None else verified),
+                    "window_visible_claim": verified if bring else None,
                     "clicks_after": 0}
         if verb == "wait_for":
             want_t = str(args.get("title") or "").lower()
@@ -1214,26 +1334,33 @@ class CommandMixin:
         if verb == "snap":
             window = self._resolve_window(args)
             target = str(args.get("monitor") or monitor or "1")
-            moved = self.move_window_to_monitor(
-                int(window["native_handle"]), target,
-                expected_title=str(window.get("title") or ""),
-                expected_process=str(window.get("process_name") or ""))
-            activation = self._activate_window_hwnd(
-                int(window["native_handle"]))
-            return {"window": window, "moved": moved,
-                    "activation": activation, "monitor": target,
-                    "verified": bool(activation.get("verified")),
-                    "clicks_after": 0}
+            out = self._bring_foreground_verified(window, target)
+            return {**out, "monitor": target, "clicks_after": 0}
         if verb == "paste":
-            text = str(args.get("text") or "")
+            text = str(args.get("text") or args.get("content") or "")
+            source = "text" if text else "clipboard"
             if not text:
-                text = str(self.clipboard("get").get("clipboard") or "")
+                clip = self.clipboard("get")
+                text = str(clip.get("clipboard") or clip.get("text") or "")
+            submit = bool(args.get("submit") or args.get("enter"))
             if len(text) > 20000:
                 raise AgentError("paste oltre 20000 caratteri", 413)
+            if not text and not submit:
+                raise AgentError(
+                    "paste: no text and clipboard is empty; nothing pasted",
+                    400, details={"kind": "paste_empty",
+                                  "pasted_chars": 0, "submitted": False})
             chunks = [text[i:i+256] for i in range(0, len(text), 256)]
             for chunk in chunks:
                 self.direct_type(chunk)
+            submitted = False
+            if submit:
+                # v73: submit/enter was ignored, especially empty paste.
+                self.direct_key("Enter")
+                submitted = True
             return {"pasted_chars": len(text), "chunks": len(chunks),
+                    "source": source if text else "none",
+                    "submitted": submitted, "enter_sent": submitted,
                     "verified": True, "clicks_after": 0}
         # launch_type composite: one call instead of launch click +
         # focus click + type + verify screenshot clicks.
@@ -1250,10 +1377,16 @@ class CommandMixin:
                 "monitor": args.get("monitor") or monitor or "1"}})
         if args.get("text"):
             steps.append({"verb": "paste",
-                          "args": {"text": args["text"]}})
+                          "args": {"text": args["text"],
+                                   "submit": bool(args.get("submit")
+                                                  or args.get("enter"))}})
         if args.get("verify_screenshot", True):
             steps.append({"verb": "screenshot", "args": {
-                "monitor": args.get("monitor") or monitor or "1"}})
+                "monitor": args.get("monitor") or monitor or "1",
+                "title": args.get("title") or "",
+                "process": args.get("process") or "",
+                "bring_to_front": bool(args.get("title")
+                                       or args.get("process"))}})
         out = self.macro({"steps": steps, "monitor": monitor})
         return {**out, "composite": "launch+wait+snap+paste+verify",
                 "clicks_before_estimate": 8, "clicks_after": 0,

@@ -25,6 +25,25 @@ state, consent and results are exposed in the DOM.
    window, monitor image). An audit PASS is not a completed task.
 7. No free shell, no registry changes, no writes to critical system
    folders. UAC prompts are out of reach.
+8. Tab closed / session lost is recoverable, not a dead end (v75):
+   reopening `http://127.0.0.1:47831/` uses the 30-day session;
+   without one you get a recovery page naming the reason
+   (`missing_session` / `stale_session` / `bad_bootstrap_token`).
+   Tell the user to run `START.bat` again — it reopens the tab
+   authenticated even if the agent is already running — or to paste
+   the console bootstrap address into the recovery form. Always
+   `127.0.0.1`, never `localhost` (per-address cookie; navigation
+   redirects to canonical). API 401/403 responses carry
+   `session_recovery` steps: follow them, do not retry blindly and
+   do not declare control lost while `/api/health` answers.
+9. No automatic reload (v76): the page reconnects stream/state
+   in place and never reloads itself. Refresh and extra tabs share
+   the same authenticated session, server-selected monitor,
+   physical ARMED state and exact locked target; a stale tab must
+   not switch the shared screen. Do not press F5/Ctrl+R to recover:
+   read status (`shared_session`, `active_tabs`,
+   `selected_monitor`, `no_auto_reload`) and let in-place
+   reconnect work.
 
 ## What the DOM exposes
 
@@ -66,6 +85,7 @@ closed set, with dry-run, idempotency and undo.
 
 ```text
 apps notepad
+search notepad
 launch Notepad
 windows
 focus Notepad
@@ -107,6 +127,15 @@ monitor image, then type: the server hit-tests the point and acts via
 UI Automation patterns or targeted window messages. The user's mouse
 never moves and the HUD stays closed. `F8` makes the next click a
 right-click; `Esc` closes menus/recovery.
+
+Never type into Start/Search: the text is silently ignored there.
+Use `search <query>` (catalog resolution, `launch=true` opens the
+best match) or `launch <app>` instead. For a screenshot that must
+show a specific window, pass its title/process to the `screenshot`
+verb so it is brought foreground and verified first; a plain
+monitor screenshot proves nothing about a buried window. Physical
+typing verifies inner prompt focus with retry and aborts
+(`keyboard_focus_lost`) instead of losing text.
 
 Honest limits: Start and shell/Explorer dropdowns may not respond to
 invisible patterns; some Electron/XAML/game/canvas surfaces ignore

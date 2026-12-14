@@ -94,6 +94,8 @@ class InputMixin:
                 "physical_no_expiry": True,
                 "physical_startup_enabled": public["startup_enabled"],
                 "physical_disarmable_by_user": True,
+                "physical_shared_session": True,
+                "physical_multi_tab": True,
                 "physical_client_id": (
                     getattr(self, "_physical_client_id", "") if armed else ""),
                 "physical_default": (
@@ -240,10 +242,11 @@ class InputMixin:
             return False
         if state["physical_consent_status"] != "approved":
             return False
-        owner = state.get("physical_client_id") or ""
-        client = str(payload.get("client_id") or
-                     payload.get("physical_client_id") or "")
-        return not owner or not client or owner == client
+        # v76 multi-tab: consent belongs to the authenticated
+        # shared session, not to one tab/client id. Refresh or a
+        # second tab on the same screen keeps the same ARMED state;
+        # disarming in any tab disarms the shared session.
+        return True
 
     def _require_physical(self, payload: dict[str, Any] | None,
                           action: str) -> None:
@@ -748,6 +751,7 @@ class InputMixin:
             "title": str(target.get("title") or ""),
             "class_name": str(target.get("class_name") or ""),
             "pid": int(target.get("pid") or 0),
+            "child_handle": int(target.get("child_handle") or 0),
         }
 
     def _foreground_probe_identity(self) -> dict[str, Any]:
@@ -904,16 +908,158 @@ class InputMixin:
         return {"target": locked, "foreground_before": foreground,
                 "foreground_after": foreground, "abort_reason": None}
 
+    def _keyboard_focus_probe(self, target: Any) -> dict[str, Any]:
+        """v75: foreground window != inner keyboard focus.
+
+        Field error: locked prompt window was foreground but its
+        inner focus/caret was elsewhere, so typed text vanished.
+        Probe GetGUIThreadInfo for the target thread: verified only
+        when hwndFocus belongs to the locked root window.
+        """
+        locked = self._normalize_keyboard_target(target)
+        root = int(locked.get("native_handle") or 0)
+        if platform.system() != "Windows":
+            return {"verified": True, "method": "foreground-only",
+                    "focus_handle": root or None, "root_handle": root,
+                    "caret_handle": None}
+        try:
+            user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+            self._win32_prototypes(user32)
+
+            class _GuiCaretRect(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long),
+                            ("top", ctypes.c_long),
+                            ("right", ctypes.c_long),
+                            ("bottom", ctypes.c_long)]
+
+            class _GuiThreadInfo(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_ulong),
+                            ("flags", ctypes.c_ulong),
+                            ("hwndActive", ctypes.c_void_p),
+                            ("hwndFocus", ctypes.c_void_p),
+                            ("hwndCapture", ctypes.c_void_p),
+                            ("hwndMenuOwner", ctypes.c_void_p),
+                            ("hwndMoveSize", ctypes.c_void_p),
+                            ("hwndCaret", ctypes.c_void_p),
+                            ("rcCaret", _GuiCaretRect)]
+
+            pid = ctypes.c_ulong(0)
+            thread = int(user32.GetWindowThreadProcessId(
+                ctypes.c_void_p(root), ctypes.byref(pid)) or 0)
+            info = _GuiThreadInfo()
+            info.cbSize = ctypes.sizeof(info)
+            user32.GetGUIThreadInfo.argtypes = [
+                ctypes.c_ulong, ctypes.POINTER(_GuiThreadInfo)]
+            user32.GetGUIThreadInfo.restype = ctypes.c_bool
+            ok = bool(thread and user32.GetGUIThreadInfo(
+                thread, ctypes.byref(info)))
+            focus = int(info.hwndFocus or 0) if ok else 0
+            caret = int(info.hwndCaret or 0) if ok else 0
+            focus_root = int(user32.GetAncestor(
+                ctypes.c_void_p(focus), 2) or focus) if focus else 0
+            return {"verified": bool(focus and focus_root == root),
+                    "method": "get-gui-thread-info",
+                    "focus_handle": focus or None,
+                    "focus_root_handle": focus_root or None,
+                    "caret_handle": caret or None,
+                    "root_handle": root, "thread": thread or None,
+                    "probe_ok": ok}
+        except Exception as exc:
+            return {"verified": False, "method": "get-gui-thread-info",
+                    "focus_handle": None, "root_handle": root,
+                    "caret_handle": None,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    def _ensure_keyboard_focus(self, target: Any,
+                               attempts: int = 3) -> dict[str, Any]:
+        """Raise + verify foreground AND inner focus, with retry.
+
+        Retry = re-activate the exact locked window, then (Windows)
+        AttachThreadInput + SetFocus to the known child/root and
+        re-probe. Never generic foreground, never a mouse click.
+        Caller aborts with zero chars when verified is False.
+        """
+        locked = self._normalize_keyboard_target(target)
+        root = int(locked.get("native_handle") or 0)
+        last: dict[str, Any] = {}
+        raised: dict[str, Any] = {}
+        for attempt in range(1, max(1, int(attempts)) + 1):
+            raised = self._raise_locked_target(target)
+            check = self._require_keyboard_target(
+                target, phase=f"focus-attempt-{attempt}")
+            last = self._keyboard_focus_probe(target)
+            last = {**last, "attempts": attempt, "raised": raised,
+                    "foreground_before": check["foreground_before"]}
+            if last.get("verified"):
+                return last
+            if platform.system() == "Windows" and root:
+                try:
+                    user32 = ctypes.windll.user32  # type: ignore
+                    kernel32 = ctypes.windll.kernel32  # type: ignore
+                    self._win32_prototypes(user32)
+                    pid = ctypes.c_ulong(0)
+                    thread = int(user32.GetWindowThreadProcessId(
+                        ctypes.c_void_p(root), ctypes.byref(pid)) or 0)
+                    current = int(kernel32.GetCurrentThreadId())
+                    attached = bool(thread and thread != current and
+                                    user32.AttachThreadInput(
+                                        current, thread, True))
+                    try:
+                        preferred = int(locked.get("child_handle") or 0)
+                        if not preferred or not user32.IsWindow(
+                                ctypes.c_void_p(preferred)):
+                            preferred = root
+                        user32.SetActiveWindow(ctypes.c_void_p(root))
+                        user32.SetFocus(ctypes.c_void_p(preferred))
+                    finally:
+                        if attached:
+                            user32.AttachThreadInput(
+                                current, thread, False)
+                except Exception as exc:
+                    last["focus_retry_error"] = (
+                        f"{type(exc).__name__}: {exc}")
+            time.sleep(0.08)
+            last = {**self._keyboard_focus_probe(target),
+                    "attempts": attempt, "raised": raised,
+                    "foreground_before": check["foreground_before"]}
+            if last.get("verified"):
+                return last
+        return last
+
+    def _require_keyboard_focus(self, target: Any,
+                                typed_chars: int = 0) -> dict[str, Any]:
+        focus = self._ensure_keyboard_focus(target)
+        if not focus.get("verified"):
+            error = AgentError(
+                "Keyboard focus lost: locked window is foreground "
+                "but its inner focus/caret is not in the prompt; "
+                f"typed_chars={typed_chars}, no more text sent. "
+                "Snap/focus the window or click the prompt, then retry.",
+                409)
+            error.kind = "keyboard_focus_lost"  # type: ignore[attr-defined]
+            error.details = {
+                "kind": "keyboard_focus_lost", "focus": focus,
+                "target": self._normalize_keyboard_target(target),
+                "typed_chars": typed_chars, "leak_chars": 0,
+                "hint": "snap/focus the exact window or direct-click "
+                        "the prompt, then retry typing"}
+            raise error
+        return focus
+
     def type_text(self, text: str, target_identity: Any = None) -> dict[str, Any]:
         self._require_input()
         if len(text) > 20_000:
             raise AgentError("Testo troppo lungo (max 20000 caratteri)")
-        raised = self._raise_locked_target(target_identity)
+        # v75: foreground alone lost text when the prompt's inner
+        # focus was gone; verify/retry inner focus before any char.
+        focus = self._require_keyboard_focus(target_identity)
+        raised = focus.get("raised") or {}
         check = self._require_keyboard_target(
             target_identity, phase="before-type")
         check["raised"] = raised
         released = self.release_all_input()
         # Release puo' cambiare focus: riverifica immediatamente prima.
+        focus = self._require_keyboard_focus(target_identity)
         check = self._require_keyboard_target(
             target_identity, phase="before-first-chunk")
         if platform.system() == "Windows":
@@ -927,7 +1073,8 @@ class InputMixin:
                 after = {"foreground_after": self._foreground_probe_identity()}
                 after_reason = str(getattr(exc, "details", {}).get(
                     "abort_reason") or exc)
-            return {**info, "released_before_type": released,
+            return {**info, "focus": focus, "focus_verified": True,
+                    "released_before_type": released,
                     "target": check["target"],
                     "foreground_before": check["foreground_before"],
                     "foreground_after": after["foreground_after"],
@@ -960,6 +1107,7 @@ class InputMixin:
             after_reason = str(getattr(exc, "details", {}).get(
                 "abort_reason") or exc)
         return {"typed_chars": typed, "chunks": len(chunks),
+                "focus": focus, "focus_verified": True,
                 "released_before_type": released,
                 "target": check["target"],
                 "foreground_before": check["foreground_before"],
@@ -988,6 +1136,11 @@ class InputMixin:
             self._require_keyboard_target(
                 target_identity, phase=f"chunk-{index + 1}",
                 typed_chars=typed_chars)
+            if target_identity is not None and index:
+                # Focus can be stolen mid-block: retry, else abort
+                # declaring exactly how many chars already landed.
+                self._require_keyboard_focus(
+                    target_identity, typed_chars=typed_chars)
             inputs: list[_WinInput] = []
             for char in chunk:
                 if char == "\n":
@@ -1032,8 +1185,10 @@ class InputMixin:
         alt_tab_key = normalized in {
             "alt+tab", "shift+alt+tab", "lalt+tab", "ralt+tab"}
         check = None
+        focus = None
         if not _internal and not alt_tab_key:
-            raised = self._raise_locked_target(target_identity)
+            focus = self._require_keyboard_focus(target_identity)
+            raised = focus.get("raised") or {}
             check = self._require_keyboard_target(
                 target_identity, phase="before-key")
             check["raised"] = raised
@@ -1084,7 +1239,8 @@ class InputMixin:
                 after = {"foreground_after": self._foreground_probe_identity()}
                 reason = str(getattr(exc, "details", {}).get(
                     "abort_reason") or exc)
-            return {"target": check["target"],
+            return {"target": check["target"], "focus": focus,
+                    "focus_verified": bool(focus and focus.get("verified")),
                     "foreground_before": check["foreground_before"],
                     "foreground_after": after["foreground_after"],
                     "abort_reason": reason, "leak_chars": 0}
@@ -1148,11 +1304,18 @@ class InputMixin:
                    and all(m in (0xA0, 0xA1, 0xA4, 0xA5)
                            for m in modifiers))
         def key_event(code: int, up: bool):
-            if alt_tab:
-                scan = int(user32.MapVirtualKeyW(code, 0) or 0)
+            # v75 Alt+Z inserted a bare "z": generic VK modifiers in
+            # separate batches could be missed by the app, which
+            # then translated the letter as text. Modifier combos
+            # use real scan codes (same as Alt+Tab/stream).
+            if modifiers:
+                try:
+                    scan = int(user32.MapVirtualKeyW(code, 0) or 0)
+                except Exception:
+                    scan = 0
                 if scan:
                     flags = 0x0008 | (0x0002 if up else 0)
-                    if code == 0xA5:
+                    if code in (0xA3, 0xA5, 0x5B, 0x5C):
                         flags |= 0x0001  # KEYEVENTF_EXTENDEDKEY
                     return ("key", 0, scan, flags)
             return ("key", code, 0, 0x0002 if up else 0)
@@ -1161,16 +1324,27 @@ class InputMixin:
             if target_identity is not None:
                 self._require_keyboard_target(
                     target_identity, phase="before-key-events")
-            if modifiers:
+            if modifiers and alt_tab:
                 self._send_input_windows(
                     [key_event(m, False) for m in modifiers],
                     action=f"key-{key}-modifiers-down")
                 modifiers_down = True
-                time.sleep(0.12 if alt_tab else 0.08)
+                time.sleep(0.12)
             if target_identity is not None:
                 self._require_keyboard_target(
                     target_identity, phase="before-main-key")
-            if alt_tab:
+            if modifiers and not alt_tab:
+                # v75: ONE atomic SendInput batch mods-down +
+                # main-down/up + mods-up. No separate batches, so
+                # the main key can never be seen without its
+                # modifier (Alt+Z must not insert "z").
+                self._send_input_windows(
+                    [key_event(m, False) for m in modifiers]
+                    + [key_event(vk, False), key_event(vk, True)]
+                    + [key_event(m, True)
+                       for m in reversed(modifiers)],
+                    action=f"key-{key}-atomic-combo")
+            elif alt_tab:
                 # Tab con dwell reale in fasi separate: down+up nello
                 # stesso batch non registrava sullo switcher Win11.
                 self._send_input_windows(
@@ -1187,7 +1361,7 @@ class InputMixin:
             # Alt/Ctrl fisicamente premuti per ogni input seguente.
             if modifiers_down:
                 time.sleep(0.25 if alt_tab else 0.05)
-            if modifiers:
+            if modifiers and alt_tab:
                 self._send_input_windows(
                     [key_event(m, True) for m in reversed(modifiers)],
                     action=f"key-{key}-modifiers-up")

@@ -27,7 +27,7 @@ from muse_agent_common import (
     MAX_TEXT_BYTES, _clean_powershell_error, _powershell_file_command,
     child_env, is_protected_write_path, parse_git_status_porcelain,
     path_policy, registry_reason_in_file, registry_touch_detected,
-    resolve_tool_executable, git_diagnosis,
+    resolve_tool_executable, git_diagnosis, powershell_executable,
 )
 
 
@@ -1063,14 +1063,23 @@ class FilesMixin:
             if len(text) > 200_000:
                 raise AgentError("Script editor troppo lungo")
             lang = (language or "").strip().lower()
+            lang = {"ps": "powershell", "pwsh": "powershell",
+                    "shell": "cmd", "batch": "cmd"}.get(lang, lang)
             if lang in {"ps1", "powershell"} or (
                     not lang and platform.system() == "Windows"):
                 suffix = ".ps1"
+            elif lang in {"bat", "cmd"}:
+                suffix = ".bat"
+            elif lang in {"sh", "bash"}:
+                suffix = ".sh"
             elif lang in {"py", "python", ""}:
                 suffix = ".py"
             else:
                 raise AgentError(
-                    f"Linguaggio script editor non supportato: {language}")
+                    f"Linguaggio script editor non supportato: {language}",
+                    details={"kind": "script_language_unsupported",
+                             "supported": ["powershell", "cmd", "bat",
+                                           "bash", "python"]})
             # runtime_dir relativo: base dichiarata (root config),
             # mai cwd server; cwd script = questa directory assoluta.
             runtime = self._absolute_declared(
@@ -1167,24 +1176,56 @@ class FilesMixin:
                 raise AgentError(
                     "Argomenti .bat/.cmd con metacaratteri cmd "
                     "rifiutati (& | < > ^ % virgolette)")
+        interpreter = ""
         if suffix == ".py":
-            command = [sys.executable, str(path), *clean_args]
-        elif suffix == ".ps1" and platform.system() == "Windows":
-            command = [
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(path),
-                *clean_args,
-            ]
-        elif suffix in {".bat", ".cmd"} and platform.system() == "Windows":
-            command = ["cmd.exe", "/c", str(path), *clean_args]
-        elif suffix == ".sh" and platform.system() != "Windows":
-            command = ["/bin/bash", str(path), *clean_args]
+            interpreter = sys.executable
+            command = [interpreter, str(path), *clean_args]
+        elif suffix == ".ps1":
+            # v73: absolute resolver (System32/pwsh/PATH), never bare
+            # powershell.exe WinError 2; pwsh also runs .ps1 off Windows.
+            interpreter = powershell_executable() or ""
+            if not interpreter:
+                raise AgentError(
+                    "PowerShell script not executed: no powershell.exe "
+                    "(System32/WindowsPowerShell) or pwsh found",
+                    500, details={"kind": "powershell_missing",
+                                  "executed": False, "script": str(path)})
+            command = [interpreter, "-NoProfile", "-NonInteractive",
+                       "-ExecutionPolicy", "Bypass", "-File",
+                       str(path), *clean_args]
+        elif suffix in {".bat", ".cmd"}:
+            if platform.system() == "Windows":
+                system_root = os.environ.get("SystemRoot") or r"C:\Windows"
+                cand = Path(system_root) / "System32" / "cmd.exe"
+                interpreter = str(cand) if cand.is_file() else (
+                    shutil.which("cmd.exe") or "")
+            else:
+                interpreter = shutil.which("wine") or ""
+                if interpreter:
+                    command = [interpreter, "cmd", "/c", str(path),
+                               *clean_args]
+            if not interpreter:
+                raise AgentError(
+                    "Batch script not executed: cmd.exe not available "
+                    "on this platform (no silent no-op)",
+                    501, details={"kind": "cmd_missing",
+                                  "executed": False, "script": str(path),
+                                  "platform": platform.system()})
+            if platform.system() == "Windows":
+                command = [interpreter, "/c", str(path), *clean_args]
+        elif suffix == ".sh":
+            interpreter = shutil.which("bash") or "/bin/bash"
+            if not Path(interpreter).exists():
+                raise AgentError("bash not found; script not executed",
+                                 501, details={"kind": "bash_missing",
+                                               "executed": False})
+            command = [interpreter, str(path), *clean_args]
         else:
-            raise AgentError(f"Tipo di script non supportato: {suffix or 'senza estensione'}")
+            raise AgentError(
+                f"Tipo di script non supportato: {suffix or 'senza estensione'}",
+                details={"kind": "script_type_unsupported",
+                         "executed": False,
+                         "supported": [".py", ".ps1", ".bat", ".cmd", ".sh"]})
         env = child_env({"PYTHONUNBUFFERED": "1",
                              "PYTHONIOENCODING": "utf-8"})
         outcome = self._run_cancellable(
@@ -1211,6 +1252,7 @@ class FilesMixin:
                        and not outcome["cancelled"])
         return {
             "path": str(path), **meta, "success": success,
+            "executed": True, "interpreter": interpreter,
             "path_absolute": str(path),
             "script_path_absolute": str(path),
             "cwd": str(script_cwd),

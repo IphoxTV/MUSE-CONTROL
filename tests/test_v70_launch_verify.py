@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""v72: slow/existing/tray launch verification.
+"""v75: slow/existing/tray launch verification.
 
-Field evidence v72: dots OK, audit PASS, macro launch OBS Studio had
+Field evidence v75: dots OK, audit PASS, macro launch OBS Studio had
 the correct cwd but returned verified=false with no window observed;
 OBS was visible afterwards. The old verifier waited only 3 s, ignored
 the launched target_path/process, and direct launch_app waited 5 s
@@ -273,9 +273,9 @@ class V71LaunchVerifyTests(unittest.TestCase):
         self.assertTrue(features["launch_verify_process_title_match"])
         self.assertTrue(features["launch_slow_or_tray_declared"])
         self.assertTrue(features["macro_launch_recheck"])
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
-        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
         self.assertIn("slow or tray", README.lower())
         self.assertIn("existing window", GUIDE.lower())
 

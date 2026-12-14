@@ -19,9 +19,9 @@ PAGE = (SRC / "page.html").read_text(encoding="utf-8")
 
 class V46(unittest.TestCase):
     def test_version_and_structure(self):
-        self.assertEqual(agent.APP_VERSION, "v72")
-        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
-        self.assertIn("CONTRACT_VERSION = 'v72.1'", PAGE)
+        self.assertEqual(agent.APP_VERSION, "v76")
+        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
+        self.assertIn("CONTRACT_VERSION = 'v76.1'", PAGE)
         for rel in ("src/agent.py", "src/page.html",
                     "src/muse_uia_worker.ps1", "src/muse_uia_com.py",
                     "src/muse_ps_registry.py", "tools/gate_local.py",

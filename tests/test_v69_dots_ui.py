@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v72: one top-right dot + compact menu at rest, error popup >=10s,
+"""v75: one top-right dot + compact menu at rest, error popup >=10s,
 audit expects physical armed at startup, HUD above overlay."""
 from __future__ import annotations
 import pathlib, re, sys, tempfile, unittest
@@ -23,7 +23,7 @@ def make(tmp, startup=True):
 
 class V71Tests(unittest.TestCase):
     def test_dots_dom_aria_no_fixed_labels(self):
-        # v72 supersedes three dots: one dot, small ordered menu.
+        # v75 supersedes three dots: one dot, small ordered menu.
         self.assertIn('id="controlDot"', PAGE)
         self.assertIn('id="controlMenu"', PAGE)
         self.assertNotIn('id="controlDots"', PAGE)
@@ -91,9 +91,9 @@ class V71Tests(unittest.TestCase):
             self.assertFalse(state["physical_recovery_only"])
 
     def test_version_docs(self):
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
-        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
+        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
         self.assertIn("single dot", README)
         self.assertIn("at least 10 seconds", README)
         self.assertIn("#physicalDot", GUIDE)

@@ -70,7 +70,7 @@ for _mod_name, _names in (
 
 
 APP_NAME = "MUSE//CONTROL"
-APP_VERSION = "v72"
+APP_VERSION = "v76"
 DEFAULT_PORT = 47831
 MAX_BODY_BYTES = 1_000_000
 MAX_TEXT_BYTES = 200_000
@@ -390,10 +390,62 @@ def _powershell_script_file(script: str, name: str = "agent") -> Path:
     return target
 
 
+
+def powershell_executable() -> str | None:
+    """Absolute PowerShell path, never bare-name PATH luck (WinError 2).
+
+    Field failure: run PowerShell died WinError 2 when powershell.exe
+    was not resolvable from the agent's PATH/cwd. Prefer Windows
+    PowerShell 5.1 at its fixed System32 home (UIA payloads target
+    it), then pwsh 7 install homes, then PATH lookups.
+    """
+    candidates = []
+    if os.environ.get("MUSE_PWSH"):
+        candidates.append(Path(os.environ["MUSE_PWSH"]))
+    system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+    if system_root:
+        candidates.append(Path(system_root) / "System32" /
+                          "WindowsPowerShell" / "v1.0" / "powershell.exe")
+        candidates.append(Path(system_root) / "SysWOW64" /
+                          "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if base:
+            candidates.append(Path(base) / "PowerShell" / "7" / "pwsh.exe")
+            candidates.append(Path(base) / "Microsoft" / "WindowsApps" / "pwsh.exe")
+    candidates += [Path(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+                   Path(r"C:\Program Files\PowerShell\7\pwsh.exe")]
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                return str(cand)
+        except OSError:
+            continue
+    for name in ("powershell.exe", "pwsh.exe", "pwsh", "powershell"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def powershell_command_prefix() -> list[str]:
+    exe = powershell_executable()
+    if not exe:
+        raise AgentError(
+            "PowerShell not found: no powershell.exe in System32/"
+            "WindowsPowerShell and no pwsh in Program Files or PATH "
+            "(WinError 2 avoided, nothing executed)", 500,
+            details={"kind": "powershell_missing",
+                     "searched": ["System32/WindowsPowerShell/v1.0",
+                                  "Program Files/PowerShell/7", "PATH"]})
+    return [exe, "-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "Bypass"]
+
 def _powershell_file_command(script: str, name: str = "agent") -> list[str]:
-    return ["powershell.exe", "-NoProfile", "-NonInteractive",
-            "-ExecutionPolicy", "Bypass", "-File",
-            str(_powershell_script_file(script, name))]
+    # Record/materialize payload first: dump/gate must see every
+    # payload even on a machine with no PowerShell installed.
+    script_file = _powershell_script_file(script, name)
+    return [*powershell_command_prefix(), "-File", str(script_file)]
 
 
 class AgentError(Exception):
@@ -614,7 +666,7 @@ sys.exit(5 if ran == 0 else (1 if failed else 0))
 def clamp_window_rect_to_monitor(rect: Any, bounds: Any) -> dict[str, Any]:
     """Clamp a window rect fully inside a monitor (pure, testable).
 
-    v72: windows focused/launched on Monitor 1 could stay mostly or
+    v76: windows focused/launched on Monitor 1 could stay mostly or
     entirely outside the visible monitor. Size is capped to the
     monitor minus margin; position is clamped, preserving position
     when already visible instead of always centering.
@@ -651,7 +703,7 @@ def clamp_window_rect_to_monitor(rect: Any, bounds: Any) -> dict[str, Any]:
                 "height": height}}
 
 
-__all__ = ['CaptureService', 'Region', 'CaptureError', 'list_monitors', 'FrameMetrics', 'engine_label', 'UIAClient', 'UIAError', 'Workspace', 'WorkspaceError', 'annotate_windows', 'compact_output', 'AudioMeter', 'MediaError', 'parse_git_status_porcelain', 'path_policy', 'git_diagnosis', 'registry_modification_reason', 'registry_reason_in_file', 'resolve_tool_executable', 'media_action', 'media_capabilities', 'MODULE_ERRORS', 'APP_NAME', 'APP_VERSION', 'DEFAULT_PORT', 'MAX_BODY_BYTES', 'MAX_TEXT_BYTES', 'MAX_OUTPUT_CHARS', 'INPUT_ACTIONS', 'STREAM_ACTIONS', 'DIRECT_ACTIONS', 'MUTATING_ACTIONS', 'DELETE_MIN_INTERVAL_SECONDS', 'DELETE_BURST_LIMIT', 'DELETE_BURST_WINDOW_SECONDS', 'DELETE_ACTIONS', 'FRAME_MAX_WIDTH', 'FRAME_JPEG_QUALITY', 'FRAME_INTERVAL_SECONDS', 'BYPASS_ACTION_LOCK_ACTIONS', 'SHELL_LOCK_ACTIONS', 'READ_ONLY_ACTIONS', 'SAFETY_ACTIONS', 'SUPPORTED_ACTIONS', 'STALE_INPUT_SECONDS', 'APP_CATALOG_TTL_SECONDS', 'SCRIPT_LIKE_SUFFIXES', 'REGISTRY_FILE_SUFFIXES', 'SHELL_INTERPRETER_BASENAMES', 'REGISTRY_TOOL_BASENAMES', 'LAUNCHABLE_SUFFIXES', '_WinKeyboardInput', '_WinMouseInput', '_WinHardwareInput', '_WinInputUnion', '_WinInput', 'EXTENDED_VKS', 'KEYEVENTF_EXTENDEDKEY', 'KEYEVENTF_KEYUP', 'KEYEVENTF_UNICODE', '_win_mouse_input', '_win_key_input', 'Config', '_clean_powershell_error', '_PS_SCRIPT_CACHE', '_powershell_script_file', '_powershell_file_command', 'AgentError', 'error_payload', '_AUDIT_SENSITIVE_KEYS', 'sanitize_audit_value', 'child_env', 'PROTECTED_WRITE_PARTS', 'REGISTRY_PATTERNS', 'is_protected_write_path', 'registry_touch_detected', 'whole_pc_roots', '_PYTHON_TEST_RUNNER', 'launch_working_directory', 'normalize_process_name', 'parse_window_key', 'canonical_window_key', 'clamp_window_rect_to_monitor']
+__all__ = ['CaptureService', 'Region', 'CaptureError', 'list_monitors', 'FrameMetrics', 'engine_label', 'UIAClient', 'UIAError', 'Workspace', 'WorkspaceError', 'annotate_windows', 'compact_output', 'AudioMeter', 'MediaError', 'parse_git_status_porcelain', 'path_policy', 'git_diagnosis', 'registry_modification_reason', 'registry_reason_in_file', 'resolve_tool_executable', 'media_action', 'media_capabilities', 'MODULE_ERRORS', 'APP_NAME', 'APP_VERSION', 'DEFAULT_PORT', 'MAX_BODY_BYTES', 'MAX_TEXT_BYTES', 'MAX_OUTPUT_CHARS', 'INPUT_ACTIONS', 'STREAM_ACTIONS', 'DIRECT_ACTIONS', 'MUTATING_ACTIONS', 'DELETE_MIN_INTERVAL_SECONDS', 'DELETE_BURST_LIMIT', 'DELETE_BURST_WINDOW_SECONDS', 'DELETE_ACTIONS', 'FRAME_MAX_WIDTH', 'FRAME_JPEG_QUALITY', 'FRAME_INTERVAL_SECONDS', 'BYPASS_ACTION_LOCK_ACTIONS', 'SHELL_LOCK_ACTIONS', 'READ_ONLY_ACTIONS', 'SAFETY_ACTIONS', 'SUPPORTED_ACTIONS', 'STALE_INPUT_SECONDS', 'APP_CATALOG_TTL_SECONDS', 'SCRIPT_LIKE_SUFFIXES', 'REGISTRY_FILE_SUFFIXES', 'SHELL_INTERPRETER_BASENAMES', 'REGISTRY_TOOL_BASENAMES', 'LAUNCHABLE_SUFFIXES', '_WinKeyboardInput', '_WinMouseInput', '_WinHardwareInput', '_WinInputUnion', '_WinInput', 'EXTENDED_VKS', 'KEYEVENTF_EXTENDEDKEY', 'KEYEVENTF_KEYUP', 'KEYEVENTF_UNICODE', '_win_mouse_input', '_win_key_input', 'Config', '_clean_powershell_error', '_PS_SCRIPT_CACHE', '_powershell_script_file', '_powershell_file_command', 'powershell_executable', 'powershell_command_prefix', 'AgentError', 'error_payload', '_AUDIT_SENSITIVE_KEYS', 'sanitize_audit_value', 'child_env', 'PROTECTED_WRITE_PARTS', 'REGISTRY_PATTERNS', 'is_protected_write_path', 'registry_touch_detected', 'whole_pc_roots', '_PYTHON_TEST_RUNNER', 'launch_working_directory', 'normalize_process_name', 'parse_window_key', 'canonical_window_key', 'clamp_window_rect_to_monitor']
 
 
 def x11_window_class(window_id: int) -> str:

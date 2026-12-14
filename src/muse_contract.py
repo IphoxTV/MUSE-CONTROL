@@ -23,11 +23,11 @@ from __future__ import annotations
 
 from typing import Any
 
-CONTRACT_VERSION = "v72.1"
+CONTRACT_VERSION = "v76.1"
 
 # Campi globali ammessi su ogni payload (trasporto/pagina).
 GLOBAL_FIELDS = {
-    "action", "client_id", "seq", "command_id", "monitor",
+    "action", "client_id", "tab_id", "seq", "command_id", "monitor",
     "physical_armed", "physical_client_id", "sent_at_ms", "type_source",
     "text_length", "text_sha256",
 }
@@ -155,7 +155,7 @@ _c("list_dir", {"path": "str"},
 _c("read_text", {"path": "str"})
 _c("write_text", {"path": "str", "text": "str"},
    {"create_parent": "bool", "expected_sha256": "str",
-    "confirmation_token": "str"})
+    "confirmation_token": "str", "content": "str", "body": "str"})
 _c("replace_text", {"path": "str", "old_text": "str",
                     "new_text": "str"},
    {"expected_sha256": "str", "confirmation_token": "str"})
@@ -163,6 +163,9 @@ _c("git_status", {"path": "str"},
    result=("is_repository", "error_code", "diagnosis", "success",
            "exit_code"))
 _c("search_text", {"path": "str", "query": "str"},
+   {"regex": "bool", "case_sensitive": "bool",
+    "max_seconds": "number", "timeout_seconds": "number",
+    "max_results": "int", "limit": "int", "pattern": "str"},
    result=("results", "matches", "shown", "total", "omitted",
            "omitted_detail", "omitted_count", "omitted_text",
            "truncated", "complete"))
@@ -180,7 +183,10 @@ _c("clipboard", optional={"operation": "str", "text": "str",
 _c("run_project_command", {"command": "str", "path": "str"},
    result=("returncode", "exit_code", "success", "summary"))
 _c("run_script", optional={"path": "str", "args": "list",
-                           "text": "str", "language": "str"},
+                           "text": "str", "language": "str",
+                           "content": "str", "code": "str",
+                           "command": "str", "script": "str",
+                           "lang": "str"},
    result=("returncode", "exit_code", "success", "summary", "cwd"))
 _c("start_job", {"command": "str", "path": "str"},
    {"client_request_id": "str"},
@@ -294,6 +300,100 @@ def _type_ok(value: Any, kind: str) -> bool:
         return isinstance(value, dict)
     return False
 
+
+ACTION_ALIASES = {
+    "batch": "macro", "ps": "run_script",
+    "powershell": "run_script", "shell": "run_script",
+    "cmd": "run_script", "write": "write_text",
+    "search": "search_text", "paste": "command",
+    "enter": "direct_key",
+}
+_TEXT_ALIASES = ("content", "body", "data", "code", "command", "script")
+
+def _alias_text(payload, action):
+    values = [payload[k] for k in ("text",) + _TEXT_ALIASES
+              if isinstance(payload.get(k), str) and payload.get(k)]
+    if len(set(values)) > 1:
+        raise ContractError(
+            f"{action}: text/content aliases disagree; send one")
+    if values:
+        payload["text"] = values[0]
+    elif "text" not in payload:
+        for key in _TEXT_ALIASES:
+            if isinstance(payload.get(key), str):
+                payload["text"] = payload[key]
+                break
+
+def normalize_payload(payload):
+    """v76: one coherent alias layer before contract validation.
+
+    Field evidence: batch/ps/shell were rejected as out of contract,
+    write {content:...} produced a 0-byte file because only text was
+    read. Aliases canonicalize here, never silently drop content.
+    """
+    if not isinstance(payload, dict):
+        return payload
+    out = dict(payload)
+    raw_action = str(out.get("action") or "").strip().lower()
+    action = ACTION_ALIASES.get(raw_action, raw_action)
+    if raw_action:
+        out["action"] = action
+        if action != raw_action:
+            out.setdefault("alias_from", raw_action)
+    if raw_action in {"ps", "powershell"}:
+        out.setdefault("language", "powershell")
+    if raw_action in {"shell", "cmd"}:
+        out.setdefault("language", "cmd")
+    if raw_action == "paste":
+        args = dict(out.get("args") or {})
+        for key in ("text", "content", "submit", "enter"):
+            if key in out and key not in args:
+                args[key] = out[key]
+        out.update({"verb": "paste", "args": args})
+    if raw_action == "enter":
+        out.setdefault("key", "Enter")
+    if action in {"write_text", "run_script", "direct_type", "type",
+                  "semantic_set_value", "clipboard"}:
+        _alias_text(out, action)
+    if action == "run_script" and out.get("lang") and not out.get("language"):
+        out["language"] = out["lang"]
+    if action == "search_text":
+        if not out.get("query"):
+            out["query"] = str(out.get("pattern") or out.get("regex_query") or "")
+        if "is_regex" in out and "regex" not in out:
+            out["regex"] = bool(out["is_regex"])
+    if action == "command":
+        verb = str(out.get("verb") or "").strip().lower()
+        verb = {"batch": "macro", "powershell": "ps",
+                "cmd": "shell"}.get(verb, verb)
+        if verb:
+            out["verb"] = verb
+        args = out.get("args")
+        if isinstance(args, dict):
+            args = dict(args)
+            if verb in {"write", "paste", "script", "ps", "shell"}:
+                _alias_text(args, verb)
+            out["args"] = args
+    if action in {"macro", "sequence"} and isinstance(out.get("steps"), list):
+        steps = []
+        for step in out["steps"]:
+            if isinstance(step, dict) and step.get("action"):
+                steps.append(normalize_payload(step))
+            elif isinstance(step, dict):
+                step = dict(step)
+                verb = str(step.get("verb") or "").strip().lower()
+                step["verb"] = {"batch": "macro", "powershell": "ps",
+                                "cmd": "shell"}.get(verb, verb)
+                if isinstance(step.get("args"), dict):
+                    args = dict(step["args"])
+                    if step["verb"] in {"write", "paste", "script", "ps", "shell"}:
+                        _alias_text(args, step["verb"])
+                    step["args"] = args
+                steps.append(step)
+            else:
+                steps.append(step)
+        out["steps"] = steps
+    return out
 
 def validate_payload(action: str, payload: dict[str, Any]) -> None:
     """Fail-fast su azione/campi/tipi prima di qualsiasi effetto."""
@@ -410,10 +510,11 @@ def validate_payload(action: str, payload: dict[str, Any]) -> None:
         for step in steps:
             if not isinstance(step, dict):
                 raise ContractError("macro: passo non oggetto")
-            if step.get("action") == "macro" or step.get("verb") == "macro":
+            if step.get("action") in {"macro", "batch"} or step.get("verb") in {"macro", "batch"}:
                 raise ContractError("macro: annidata non consentita")
             if step.get("action") and step["action"] not in {"command"}:
-                validate_payload(str(step["action"]), step)
+                _step = normalize_payload(step)
+                validate_payload(str(_step["action"]), _step)
     if action == "sequence":
         steps = payload.get("steps") or []
         if not steps or len(steps) > 50:
@@ -421,6 +522,7 @@ def validate_payload(action: str, payload: dict[str, Any]) -> None:
         for step in steps:
             if not isinstance(step, dict):
                 raise ContractError("sequence: passo non oggetto")
+            step = normalize_payload(step)
             step_action = str(step.get("action", "")).strip()
             if step_action == "wait":
                 if not _type_ok(step.get("ms", 0), "int"):
@@ -610,6 +712,7 @@ def contract_summary() -> dict[str, Any]:
     return {
         "contract_version": CONTRACT_VERSION,
         "actions": sorted(ACTION_CONTRACTS),
+        "action_aliases": dict(ACTION_ALIASES),
         "verified_required": sorted(
             name for name, spec in ACTION_CONTRACTS.items()
             if spec["verified_required"]),

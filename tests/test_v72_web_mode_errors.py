@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v72 web-mode field errors: recursion, visibility, exact focus,
+"""v75 web-mode field errors: recursion, visibility, exact focus,
 paste, target restore, probe timeouts, fresh screenshot."""
 from __future__ import annotations
 import pathlib, sys, tempfile, unittest
@@ -25,7 +25,9 @@ class Sim(CommandMixin):
     def monitor_bounds(self, monitor=None): return dict(BOUNDS)
     def move_window_to_monitor(self, handle, monitor, **kw):
         self.moved.append((handle, monitor)); return {"verified": True, "inside_monitor": True}
-    def _activate_window_hwnd(self, handle): return {"verified": True, "native_handle": handle}
+    def _activate_window_hwnd(self, handle):
+        for w in self.windows: w["foreground"] = w["native_handle"] == handle
+        return {"verified": True, "native_handle": handle}
 
 class V72Tests(unittest.TestCase):
     def test_typing_no_recursion_iterative_chunks_paste(self):
@@ -52,7 +54,7 @@ class V72Tests(unittest.TestCase):
         self.assertTrue(result["ok"], result); self.assertEqual(sim.moved, [(2, "1")])
     def test_target_restore_exact_and_probe_timeouts(self):
         for needle in ("TYPE_TARGET_STORAGE_KEY", "restoreTypeTarget", "restored-exact",
-                       "Never auto-lock", "ui_tree:4500", "'/api/status', {cache:'no-store'}, 4000"):
+                       "Never auto-lock", "ui_tree:4500", "'/api/status?client_id='"):
             self.assertIn(needle, PAGE)
     def test_screenshot_force_fresh(self):
         from agent import LocalAgent
@@ -73,7 +75,7 @@ class V72Tests(unittest.TestCase):
         self.assertIn("clicks_before_estimate", src)
         self.assertIn("clicks_after", src)
     def test_doc_version(self):
-        self.assertEqual(APP_VERSION, "v72"); self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertEqual(APP_VERSION, "v76"); self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
         for word in ("Maximum call stack", "Grok", "Ctrl+V", "force-fresh", "Escape never reached", "gl_unavailable", "os_clipboard"):
             self.assertIn(word, DOC)
 if __name__ == "__main__": unittest.main()

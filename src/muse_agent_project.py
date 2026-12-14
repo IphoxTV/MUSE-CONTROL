@@ -546,13 +546,45 @@ class ProjectMixin:
             result[total_key] = result["total"]
         return result
 
-    def search_text(self, raw_path: str, query: str) -> dict[str, Any]:
+    def search_text(self, raw_path: str, query: str, *,
+                    regex: bool = False, case_sensitive: bool = False,
+                    max_seconds: Any = None,
+                    max_results: Any = None) -> dict[str, Any]:
         """Ricerca: unica implementazione workspace, schema coerente
         (cap vero, row 1-based o None, totale None se troncata)."""
         if not query:
             raise AgentError("Ricerca vuota")
         root, meta = self._project_dir(raw_path)
-        result = self._workspace_call("search", query, path=str(root))
+        seconds = 5.0
+        try:
+            if max_seconds is not None:
+                seconds = max(0.1, min(8.0, float(max_seconds)))
+        except (TypeError, ValueError):
+            raise AgentError("search_text max_seconds non valido")
+        results_cap = 200
+        try:
+            if max_results is not None:
+                results_cap = max(1, min(500, int(max_results)))
+        except (TypeError, ValueError):
+            raise AgentError("search_text max_results non valido")
+        search_kwargs = {"regex": bool(regex),
+                         "case_sensitive": bool(case_sensitive),
+                         "max_seconds": seconds,
+                         "max_results": results_cap}
+        service = getattr(self, "workspace_service", None)
+        search_fn = getattr(service, "search", None)
+        if search_fn is not None:
+            import inspect as _inspect
+            try:
+                params = _inspect.signature(search_fn).parameters
+                if not any(p.kind.name == "VAR_KEYWORD"
+                           for p in params.values()):
+                    search_kwargs = {k: v for k, v in
+                                     search_kwargs.items() if k in params}
+            except (TypeError, ValueError):
+                pass
+        result = self._workspace_call(
+            "search", query, path=str(root), **search_kwargs)
         result["scanned"] = result.get("scanned_files", 0)
         result.update(meta)
         result["root"] = str(root)

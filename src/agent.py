@@ -31,7 +31,6 @@ import ctypes
 import getpass
 import hashlib
 import heapq
-import hmac
 import io
 import json
 import math
@@ -51,7 +50,6 @@ import uuid
 import urllib.parse
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -75,7 +73,13 @@ from muse_agent_ui_tree import UiTreeMixin
 from muse_agent_audit import AuditMixin
 from muse_agent_direct import DirectMixin
 from muse_agent_command import CommandMixin
-from muse_contract import (CONTRACT_VERSION, ContractError,
+from muse_agent_recovery import (  # noqa: F401
+    LOGIN_HTML, SESSION_COOKIE_MAX_AGE, SESSION_COOKIE_NAME,
+    _RECOVERY_REASONS, _probe_existing_agent, _reopen_existing_agent,
+    auth_state, canonical_url, clear_cookie_header, open_local_page,
+    page_recovery_reason, recovery_details, recovery_html,
+    session_cookie_header, submitted_token_candidate, token_matches)
+from muse_contract import (CONTRACT_VERSION, ContractError, normalize_payload,
                            contract_summary, validate_payload,
                            validate_result)
 
@@ -171,6 +175,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
         self._input_down_at = 0.0
         self._last_client_activity_at = time.monotonic()
         self._client_activity: dict[str, float] = {}
+        self._tab_activity: dict[str, float] = {}
         self.last_screen: dict[str, Any] = {
             "width": 0,
             "height": 0,
@@ -270,12 +275,48 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
             return self._normalize_monitor_value(self.config.monitor)
         return self._normalize_monitor_value(monitor)
 
-    def note_client_activity(self, client_id: str = "") -> None:
+    def note_client_activity(self, client_id: str = "",
+                             tab_id: str = "") -> None:
         now = time.monotonic()
         with self.state_lock:
             self._last_client_activity_at = now
             if client_id:
                 self._client_activity[str(client_id)[:128]] = now
+            if tab_id:
+                self._tab_activity[str(tab_id)[:128]] = now
+            # Prune dead tabs/clients: refresh replaces a tab id,
+            # it must not inflate the shared-session count forever.
+            self._client_activity = {
+                k: v for k, v in self._client_activity.items()
+                if now - v <= 30}
+            self._tab_activity = {
+                k: v for k, v in self._tab_activity.items()
+                if now - v <= 30}
+
+    def shared_session_state(self) -> dict[str, Any]:
+        """v76: one session/screen across refresh and tabs."""
+        now = time.monotonic()
+        with self.state_lock:
+            tabs = [k for k, v in self._tab_activity.items()
+                    if now - v <= 30]
+            clients = [k for k, v in self._client_activity.items()
+                       if now - v <= 30]
+        physical = self.physical_input_state()
+        return {
+            "shared_session": True,
+            "multi_tab": True,
+            "same_screen_all_tabs": True,
+            "no_auto_reload": True,
+            "reconnect_in_place": True,
+            "refresh_recovers_state": True,
+            "selected_monitor": self.config.monitor,
+            "monitor": self.config.monitor,
+            "physical_armed": physical["physical_armed"],
+            "physical_shared_session": True,
+            "active_tabs": len(tabs),
+            "active_clients": len(clients),
+            "direct_target": self.direct_state().get("direct_target"),
+        }
 
     def heartbeat(self, client_id: str = "") -> dict[str, Any]:
         """Heartbeat pagina: dichiara attività, non rilascia input tenuto."""
@@ -290,6 +331,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
                 "stale_input_seconds": STALE_INPUT_SECONDS,
                 "monitor": self.config.monitor,
                 "capture_region": self._capture_region_payload(),
+                **self.shared_session_state(),
             }
 
     def _canonical_monitor_id(self, monitor: str) -> str:
@@ -641,7 +683,7 @@ class LocalAgent(ShellMixin, InputMixin, FilesMixin, SemanticMixin,
     def capture_screenshot(self, monitor: str | None = None) -> dict[str, Any]:
         """Compatibility helper: frame metadata only, no file on disk.
 
-        v72: screenshots are always force-fresh (no cached frame).
+        v73: screenshots are always force-fresh (no cached frame).
         """
         return self.capture_frame(monitor, force_fresh=True)[1]
 
@@ -1160,6 +1202,7 @@ try {
             "capture_region": self._capture_region_payload(),
             "pressed_buttons": sorted(self.pressed_buttons),
             "pressed_keys": sorted(self.pressed_keys),
+            **self.shared_session_state(),
             "capture": self.capture_capabilities(),
         }
 
@@ -1602,6 +1645,7 @@ try {
             "screen": self.last_screen,
             "stream_metrics": self.stream_metrics(),
             "capture_region": self._capture_region_payload(),
+            **self.shared_session_state(),
             "crop_enabled": self._capture_region is not None,
             "app_catalog_cache_age_ms": (
                 int((time.monotonic() - self._app_catalog_cached_at)
@@ -1653,7 +1697,7 @@ try {
             key = str(payload.get("key", "")).strip().lower()
             code = str(payload.get("code", "")).strip().lower()
             return 1 if key in {"delete", "del"} or code == "delete" else 0
-        if action in {"sequence", "macro"}:
+        if action in {"sequence", "macro", "batch"}:
             steps = payload.get("steps", [])
             if isinstance(steps, list):
                 return sum(self._count_delete_commands(step)
@@ -1708,7 +1752,7 @@ try {
                           or payload.get("save_path"))
             if saving and not preview:
                 required.add("write")
-        if action in {"sequence", "macro"}:
+        if action in {"sequence", "macro", "batch"}:
             steps = payload.get("steps", [])
             if isinstance(steps, list):
                 for step in steps:
@@ -1719,9 +1763,9 @@ try {
             return required  # piano senza effetti: nessun gate
         if action == "command":  # gate anticipati per verbo (v63)
             verb = str(payload.get("verb") or "").lower()
-            for gate, verbs in (("input", {"launch", "open", "focus", "move", "window"}),
+            for gate, verbs in (("input", {"launch", "open", "focus", "move", "window", "paste", "launch_type", "snap"}),
                     ("write", {"write", "replace", "undo"}),
-                    ("scripts", {"run", "script"})):
+                    ("scripts", {"run", "script", "ps", "shell", "powershell", "cmd"})):
                 if verb in verbs: required.add(gate)
         return required
 
@@ -1813,6 +1857,12 @@ try {
         mai in coda dietro un comando lungo. Delete: uno ogni 10 s,
         dieci tentativi in un secondo bloccano l'agente.
         """
+        try:
+            payload = normalize_payload(payload)
+        except ContractError as exc:
+            raise AgentError(str(exc), 400, details={
+                "kind": "contract_violation",
+                "contract_version": CONTRACT_VERSION}) from exc
         action = str(payload.get("action", "")).strip()
         if not action:
             raise AgentError("Missing action")
@@ -1823,7 +1873,7 @@ try {
                 "kind": "contract_violation",
                 "contract_version": CONTRACT_VERSION,
                 "action": action}) from exc
-        self.note_client_activity(str(payload.get("client_id") or ""))
+        self.note_client_activity(str(payload.get("client_id") or ""), str(payload.get("tab_id") or ""))
         # Input scaduto in coda: mai digitare/cliccare tardi (v40
         # Digita 39,8s). sent_at_ms pagina, finestra 8s.
         if action in INPUT_ACTIONS | STREAM_ACTIONS | DIRECT_ACTIONS:
@@ -1872,6 +1922,8 @@ try {
 
     def _perform_guarded(self, action: str,
                          payload: dict[str, Any]) -> dict[str, Any]:
+        payload = normalize_payload({**payload, "action": action})
+        action = str(payload.get("action") or action)
         if self.agent_locked and action not in SAFETY_ACTIONS \
                 and action not in READ_ONLY_ACTIONS:
             raise AgentError(
@@ -2267,7 +2319,13 @@ try {
             elif action == "search_text":
                 result = self.search_text(
                     str(payload.get("path", "")),
-                    str(payload.get("query", "")))
+                    str(payload.get("query", "")),
+                    regex=bool(payload.get("regex")),
+                    case_sensitive=bool(payload.get("case_sensitive")),
+                    max_seconds=payload.get("max_seconds",
+                                            payload.get("timeout_seconds")),
+                    max_results=payload.get("max_results",
+                                            payload.get("limit")))
             elif action == "read_many":
                 paths = payload.get("paths", [])
                 if not isinstance(paths, list):
@@ -2770,14 +2828,6 @@ def _current_index_html() -> str:
     return INDEX_HTML
 
 
-LOGIN_HTML = r"""<!doctype html>
-<html lang="it"><head><meta charset="utf-8"><title>MUSE//CONTROL — Accesso</title>
-<style>body{font-family:system-ui;background:#111318;color:#f4f6fb;display:grid;place-items:center;min-height:100vh;margin:0}main{background:#1b1f27;border:1px solid #343b49;border-radius:14px;padding:24px;max-width:440px}input,button{width:100%;padding:10px;margin-top:10px;border-radius:8px}button{background:#ff7a00;border:0;font-weight:700}</style></head>
-<body><main><h1>MUSE//CONTROL</h1><p>Apri l'indirizzo completo stampato dall'agente locale oppure inserisci il token di sessione.</p>
-<form method="post" action="/login"><label>Token<input name="token" type="password" autocomplete="off" required></label><button>Accedi</button></form></main></body></html>
-"""
-
-
 def make_handler(agent: LocalAgent):
     class Handler(BaseHTTPRequestHandler):
         server_version = "MuseControl/1.0"
@@ -2825,6 +2875,17 @@ def make_handler(agent: LocalAgent):
                 "application/json; charset=utf-8",
             )
 
+        def _canonical_url(self, path: str = "/") -> str:
+            return canonical_url(agent.config, path)
+
+        def _recovery_details(self, reason: str) -> dict[str, Any]:
+            return recovery_details(agent.config, reason)
+
+        def _send_recovery_json(self, status: int, message: str,
+                                reason: str) -> None:
+            self._send_json(status, error_payload(
+                message, status, self._recovery_details(reason)))
+
         def _validate_host_origin(self) -> bool:
             def parse_authority(value: str):
                 parsed = urllib.parse.urlsplit("//" + value)
@@ -2840,12 +2901,24 @@ def make_handler(agent: LocalAgent):
             host_header = self.headers.get("Host", "")
             hostname, port = parse_authority(host_header.strip())
             if hostname not in {"127.0.0.1", "localhost", "::1"}:
-                self._send_json(403, error_payload("Host not allowed", 403))
+                self._send_recovery_json(403, "Host not allowed: "
+                    "open the canonical loopback address", "bad_host")
                 return False
             if port not in {None, agent.config.port}:
-                self._send_json(
-                    403, error_payload("Host port not allowed", 403))
+                self._send_recovery_json(403, "Host port not allowed: "
+                    "open the canonical address", "bad_host_port")
                 return False
+            # v75: localhost/::1 navigation -> canonical 127.0.0.1
+            # (where the session cookie lives); APIs keep 403.
+            if (self.command == "GET" and hostname != agent.config.host
+                    and agent.config.host == "127.0.0.1"):
+                pp = urllib.parse.urlsplit(self.path)
+                if pp.path in {"/", "/login", "/recovery", "/bootstrap"}:
+                    target = self._canonical_url(pp.path + (
+                        "?" + pp.query if pp.query else ""))
+                    self._send(303, b"", "text/plain; charset=utf-8",
+                               {"Location": target})
+                    return False
             origin = self.headers.get("Origin")
             if origin:
                 parsed_origin = urllib.parse.urlsplit(origin.strip())
@@ -2860,37 +2933,26 @@ def make_handler(agent: LocalAgent):
                         or parsed_origin.query or parsed_origin.fragment \
                         or parsed_origin.hostname not in {
                             "127.0.0.1", "localhost", "::1"}:
-                    self._send_json(
-                        403, error_payload("Origin not allowed", 403))
+                    self._send_recovery_json(403, "Origin not allowed: "
+                        "open the canonical address", "bad_origin")
                     return False
                 if origin_port != agent.config.port:
-                    self._send_json(
-                        403,
-                        error_payload("Origin port not allowed", 403))
+                    self._send_recovery_json(403, "Origin port not "
+                        "allowed: open the canonical address",
+                        "bad_origin_port")
                     return False
             return True
 
         @staticmethod
         def _token_matches(value: str | None) -> bool:
-            # Confronto su byte: compare_digest su str non-ASCII
-            # sollevava TypeError (500) invece di un pulito 401.
-            if not value:
-                return False
-            return hmac.compare_digest(
-                str(value).encode("utf-8", "replace"),
-                str(agent.config.token).encode("utf-8"))
+            return token_matches(value, str(agent.config.token))
+
+        def _auth_state(self) -> str:
+            return auth_state(self.headers,
+                              str(agent.config.token))
 
         def _is_authenticated(self) -> bool:
-            if self._token_matches(
-                    self.headers.get("X-Muse-Control-Token")):
-                return True
-            cookie = SimpleCookie()
-            try:
-                cookie.load(self.headers.get("Cookie", ""))
-            except Exception:
-                return False
-            morsel = cookie.get("muse_control_session")
-            return bool(morsel and self._token_matches(morsel.value))
+            return self._auth_state() == "authenticated"
 
         def _read_body(self, limit: int) -> bytes | None:
             """Body con Content-Length validato, letto dopo l'auth.
@@ -2936,42 +2998,75 @@ def make_handler(agent: LocalAgent):
             return b"".join(chunks)
 
         def _require_auth(self) -> bool:
-            if self._is_authenticated():
+            state = self._auth_state()
+            if state == "authenticated":
                 return True
-            self._send_json(401, error_payload("Not authenticated", 401))
+            self._send_recovery_json(
+                401, "Not authenticated: reconnect the browser "
+                "session (see recovery_steps)", state)
             return False
 
+        def _session_cookie_header(self) -> str:
+            return session_cookie_header(str(agent.config.token))
+
+        def _clear_cookie_header(self) -> str:
+            return clear_cookie_header()
+
+        def _send_recovery_page(self, reason: str,
+                                clear_cookie: bool = False) -> None:
+            headers = ({"Set-Cookie": self._clear_cookie_header()}
+                       if clear_cookie else None)
+            body = recovery_html(reason, self._canonical_url("/"))
+            self._send(401, body.encode("utf-8"),
+                       "text/html; charset=utf-8", headers)
+
         def _set_session_and_redirect(self) -> None:
-            cookie = (
-                f"muse_control_session={agent.config.token}; HttpOnly; SameSite=Strict; "
-                "Path=/; Max-Age=86400"
-            )
-            self._send(
-                303,
-                b"",
-                "text/plain; charset=utf-8",
-                {"Location": "/", "Set-Cookie": cookie},
-            )
+            self._send(303, b"", "text/plain; charset=utf-8",
+                       {"Location": "/",
+                        "Set-Cookie": self._session_cookie_header()})
 
         def do_GET(self) -> None:  # noqa: N802
             if not self._validate_host_origin():
                 return
             parsed = urllib.parse.urlsplit(self.path)
             query = urllib.parse.parse_qs(parsed.query)
-            if parsed.path == "/":
-                token_values = query.get("token", [])
-                if token_values and self._token_matches(token_values[0]):
+            if parsed.path == "/api/health":
+                # v75 liveness: agent down vs session lost.
+                self._send_json(200, {
+                    "ok": True, "app": APP_NAME,
+                    "app_version": APP_VERSION,
+                    "auth_required": True,
+                    "canonical_url": self._canonical_url("/"),
+                    "recovery_url": self._canonical_url("/recovery")})
+                return
+            if parsed.path in {"/", "/bootstrap", "/login", "/recovery"}:
+                token_values = [v.strip() for v in
+                                query.get("token", []) if v.strip()]
+                # Any matching duplicated token wins (v75).
+                if any(self._token_matches(v) for v in token_values):
                     self._set_session_and_redirect()
                     return
-                if not self._is_authenticated():
-                    self._send(401, LOGIN_HTML.encode("utf-8"), "text/html; charset=utf-8")
+                state = self._auth_state()
+                if state == "authenticated":
+                    if parsed.path != "/" or token_values:
+                        self._set_session_and_redirect()
+                        return
+                    # Renew the 30-day session on every visit.
+                    self._send(200, _current_index_html().encode("utf-8"),
+                               "text/html; charset=utf-8",
+                               {"Set-Cookie": self._session_cookie_header()})
                     return
-                self._send(200, _current_index_html().encode("utf-8"), "text/html; charset=utf-8")
+                reason = page_recovery_reason(
+                    parsed.path, query, state, bool(token_values))
+                self._send_recovery_page(
+                    reason, clear_cookie=(state == "stale_session"))
                 return
             if parsed.path == "/api/status":
                 if not self._require_auth():
                     return
-                agent.note_client_activity()
+                agent.note_client_activity(
+                    query.get("client_id", [""])[0],
+                    query.get("tab_id", [""])[0])
                 self._send_json(200, agent.status())
                 return
             if parsed.path == "/api/screen-info":
@@ -2990,7 +3085,9 @@ def make_handler(agent: LocalAgent):
             if parsed.path == "/api/state":
                 if not self._require_auth():
                     return
-                agent.note_client_activity()
+                agent.note_client_activity(
+                    query.get("client_id", [""])[0],
+                    query.get("tab_id", [""])[0])
                 self._send_json(200, {"ok": True, "state": agent.fast_state()})
                 return
             if parsed.path == "/api/download":
@@ -3042,7 +3139,12 @@ def make_handler(agent: LocalAgent):
             if parsed.path == "/api/stream.mjpg":
                 if not self._require_auth():
                     return
-                monitor = query.get("monitor", [agent.config.monitor])[0]
+                agent.note_client_activity(
+                    query.get("client_id", [""])[0],
+                    query.get("tab_id", [""])[0])
+                # Shared screen: stream follows server monitor even
+                # if a stale tab asks for its old saved monitor.
+                monitor = agent.config.monitor
                 try:
                     data, info = agent.capture_frame(monitor)
                 except Exception as exc:
@@ -3088,7 +3190,9 @@ def make_handler(agent: LocalAgent):
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     return
                 return
-            self._send_json(404, error_payload("Non trovato", 404))
+            self._send_recovery_json(
+                404, "Not found: open the canonical address or "
+                "/recovery", "not_found")
 
         def _method_not_allowed(self) -> None:
             self._send_json(405, error_payload(
@@ -3110,12 +3214,18 @@ def make_handler(agent: LocalAgent):
                     return
                 form = urllib.parse.parse_qs(
                     raw.decode("utf-8", errors="replace"))
-                token = form.get("token", [""])[0]
-                if self._token_matches(token):
+                candidate = submitted_token_candidate(
+                    form.get("token", [""])[0] or "")
+                if self._token_matches(candidate):
+                    self._set_session_and_redirect()
+                elif self._is_authenticated():
+                    # A bad paste must not destroy a live session.
                     self._set_session_and_redirect()
                 else:
-                    self._send(401, LOGIN_HTML.encode("utf-8"),
-                               "text/html; charset=utf-8")
+                    self._send_recovery_page(
+                        "bad_token",
+                        clear_cookie=(
+                            self._auth_state() == "stale_session"))
                 return
             if parsed.path == "/api/upload":
                 # Auth e header azione PRIMA di leggere fino a 50 MB.
@@ -3143,7 +3253,9 @@ def make_handler(agent: LocalAgent):
                 self._send_json(200, {"ok": True, "result": result})
                 return
             if parsed.path != "/api/action":
-                self._send_json(404, error_payload("Non trovato", 404))
+                self._send_recovery_json(
+                    404, "Not found: open the canonical address or "
+                    "/recovery", "not_found")
                 return
             if not self._require_auth():
                 return
@@ -3233,26 +3345,6 @@ def parse_args(argv: list[str] | None = None) -> Config:
     )
 
 
-def open_local_page(url: str) -> None:
-    """Open the local page, preferring Brave on Windows."""
-    if platform.system() == "Windows":
-        candidates = [
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-            / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe",
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-            / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe",
-            Path(os.environ.get("LOCALAPPDATA", ""))
-            / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe",
-        ]
-        for brave in candidates:
-            if brave.is_file():
-                subprocess.Popen([str(brave), url], close_fds=True)
-                return
-    import webbrowser
-
-    webbrowser.open(url)
-
-
 class _LoopbackServer(ThreadingHTTPServer):
     daemon_threads = True
     # Linux: SO_REUSEADDR evita TIME_WAIT al riavvio rapido (il
@@ -3291,12 +3383,8 @@ def main(argv: list[str] | None = None) -> int:
         server = make_server(config, agent)
     except OSError as exc:
         if exc.errno in (48, 98, 10048) or "already in use" in str(exc).lower():
-            print(
-                f"Port {config.port} is in use: a MUSE//CONTROL agent "
-                "(maybe an older version) is already running. Close "
-                "its console window and restart START.bat from the "
-                f"{APP_VERSION} folder.", file=sys.stderr, flush=True)
-            return 3
+            # v75: START rerun reopens control, never dies on port.
+            return _reopen_existing_agent(config, agent)
         raise
     host_for_url = "[::1]" if config.host == "::1" else config.host
     bootstrap = (
@@ -3321,7 +3409,11 @@ def main(argv: list[str] | None = None) -> int:
     for root in agent.config.roots:
         print(f"  {root}", flush=True)
     if config.open_browser:
-        threading.Timer(0.8, open_local_page, args=(bootstrap,)).start()
+        def _open_or_print() -> None:
+            if not open_local_page(bootstrap):
+                print("Browser did not open: open this address:",
+                      bootstrap, flush=True)
+        threading.Timer(0.8, _open_or_print).start()
     agent.audit(
         "agent_start",
         {

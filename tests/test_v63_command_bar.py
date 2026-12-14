@@ -86,6 +86,8 @@ class SimPC(CommandMixin):
     def list_windows(self):
         return [dict(w) for w in self.windows]
     def _activate_window_hwnd(self, handle):
+        for w in self.windows:
+            w["foreground"] = w["native_handle"] == handle
         return {"verified": any(w["native_handle"] == handle
                                 for w in self.windows)}
     def move_window_to_monitor(self, handle, monitor, **kw):
@@ -274,8 +276,8 @@ class V63Tests(unittest.TestCase):
         # Barra fuori dal workspace HUD: cmdBtn prima di workspace.
         self.assertLess(PAGE.index('id="cmdBtn"'),
                         PAGE.index('id="workspace"'))
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
         contract.validate_payload("command", {
             "action": "command", "verb": "write", "dry_run": True,
             "idempotency_key": "k", "args": {}})

@@ -17,7 +17,7 @@ def test_scan_complete_honest_stale_timeout():
     assert 'result["complete"] = False' in AGENT
     assert "scan UI in corso" in AGENT
     assert "semanticComplete = false; // mai complete=true" in PAGE
-    assert "acquire(timeout=max(0.8" in AGENT  # v72 capped probe wait
+    assert "acquire(timeout=max(0.8" in AGENT  # v75 capped probe wait
 
 def test_start_cloaked_large_host_walked():
     # v38: host cloaked non-foreground saltato a qualsiasi dimensione

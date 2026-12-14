@@ -11,7 +11,7 @@ import muse_agent_common as common  # noqa: E402
 
 
 def test_agent_core_shrunk_and_mixins_focused():
-    assert len((ROOT / "src" / "agent.py").read_text(encoding="utf-8").splitlines()) < 3400  # v72 launch verify dispatch
+    assert len((ROOT / "src" / "agent.py").read_text(encoding="utf-8").splitlines()) < 3450  # v76 shared-session dispatch
     for path in sorted((ROOT / "src").glob("muse_agent_*.py")):
         limit = (3200 if path.name == "muse_agent_audit.py" else
                  2100 if path.name == "muse_agent_shell.py" else 1950)  # v62 audit command/macro

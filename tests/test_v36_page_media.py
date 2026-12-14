@@ -67,7 +67,7 @@ def test_onboarding_actions_always_visible() -> None:
     assert "#onboarding .actions" in PAGE
     assert "flex:0 0 auto" in PAGE
     assert "@media (max-height:700px), (max-width:560px)" in PAGE
-    assert "80dvh" in PAGE  # v72 compact onboarding cap
+    assert "80dvh" in PAGE  # v75 compact onboarding cap
 
 
 def test_overlay_stacks_within_viewport_no_overlap() -> None:
@@ -139,8 +139,8 @@ def test_monitor_switch_serialized_and_reset() -> None:
 def test_poll_render_performance() -> None:
     assert "statusInFlight" in PAGE
     # Timeout sul body anche per status/state/screen-info.
-    assert "fetchJsonWithTimeout(\n    '/api/status'" in PAGE
-    assert "fetchJsonWithTimeout('/api/state'" in PAGE
+    assert "'/api/status?client_id='" in PAGE  # v76 shared tab identity
+    assert "fetchJsonWithTimeout('/api/state?client_id='" in PAGE
     assert "fetchJsonWithTimeout(\n      '/api/screen-info" in PAGE
     assert "requestAnimationFrame" in PAGE
     assert "statusEl.textContent !== statusText" in PAGE

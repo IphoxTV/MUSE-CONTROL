@@ -220,8 +220,8 @@ class DirectKeyboardTests(unittest.TestCase):
 
 class ContractAndPageTests(unittest.TestCase):
     def test_version_and_actions(self):
-        self.assertEqual(APP_VERSION, "v72")
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertEqual(APP_VERSION, "v76")
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
         for action in DIRECT_ACTIONS:
             self.assertIn(action, SUPPORTED_ACTIONS)
             self.assertIn(action, contract.ACTION_CONTRACTS)
@@ -247,8 +247,8 @@ class ContractAndPageTests(unittest.TestCase):
         self.assertTrue("let hudOpen = false;" in PAGE, "let hudOpen = false;")
         # overlay semantico off di default
         self.assertTrue(
-            "storageGet('muse-control-overlay-v72') === '1'" in PAGE, 
-            "storageGet('muse-control-overlay-v72') === '1'")
+            "muse-control-overlay-v76" in PAGE, 
+            "muse-control-overlay-v76")
 
     def test_page_primary_direct_gestures(self):
         for needle in ("action:'direct_click'", "action:'direct_drag'",

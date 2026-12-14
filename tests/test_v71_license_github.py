@@ -18,7 +18,7 @@ class LicenseGithubTests(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertTrue(readme.startswith("# MUSE//CONTROL\n"))
         self.assertNotIn("# MUSE//CONTROL v", readme)
-        self.assertIn("Current release: v72", readme)
+        self.assertIn("Current release: v76", readme)
         self.assertIn("assets/demo.gif", readme)
         self.assertIn("## Quickstart", readme)
         self.assertIn("## How it compares", readme)

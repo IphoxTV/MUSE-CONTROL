@@ -21,10 +21,10 @@ WORKER = (SRC / "muse_uia_worker.ps1").read_text(encoding="utf-8")
 
 class V47(unittest.TestCase):
     def test_version_contract(self):
-        self.assertEqual(agent.APP_VERSION, "v72")
-        self.assertIn("PAGE_VERSION = 'v72'", PAGE)
-        self.assertIn("CONTRACT_VERSION = 'v72.1'", PAGE)
-        self.assertEqual(contract.CONTRACT_VERSION, "v72.1")
+        self.assertEqual(agent.APP_VERSION, "v76")
+        self.assertIn("PAGE_VERSION = 'v76'", PAGE)
+        self.assertIn("CONTRACT_VERSION = 'v76.1'", PAGE)
+        self.assertEqual(contract.CONTRACT_VERSION, "v76.1")
 
     def test_fixture_self_scan_excluded_counts_invariant(self):
         fixture = json.loads(
@@ -92,7 +92,7 @@ class V47(unittest.TestCase):
             report = json.loads(
                 (pathlib.Path(tmp) / "report.json").read_text())
             self.assertIn(report["status"], ("pass", "fail", "crash"))
-            self.assertEqual(report["app_version"], "v72")
+            self.assertEqual(report["app_version"], "v76")
             self.assertTrue((pathlib.Path(tmp) / "report.html").is_file())
             self.assertTrue((pathlib.Path(tmp) / "report.txt").is_file())
         bat = (ROOT / "tools/SELFTEST.bat").read_text()

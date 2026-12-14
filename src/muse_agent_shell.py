@@ -1796,7 +1796,7 @@ class ShellMixin:
         target = resolved["target"]
         opened = self.open_app_path(target.get("path") or "",
                                     target.get("uri") or "")
-        # v72: same verifier as command launch — long wait for slow
+        # v73: same verifier as command launch — long wait for slow
         # apps, process/title scoring, already-open window counts.
         # The old loop waited 5 s for ANY new external window and
         # failed an already-open app.
@@ -1867,7 +1867,7 @@ class ShellMixin:
                     force_fresh: bool = False) -> dict[str, Any]:
         selected = self.normalize_monitor(monitor)
         if force_fresh:
-            # v72: explicit screenshot/screen-info must never serve a
+            # v73: explicit screenshot/screen-info must never serve a
             # stale cached frame after an action/handoff.
             self.last_screens.pop(selected, None)
             return self.capture_frame(selected, force_fresh=True)[1]
