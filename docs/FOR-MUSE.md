@@ -59,14 +59,17 @@ state, consent and results are exposed in the DOM.
    frame), and runs OCR only if a real engine is available
    (tesseract on PATH, frame via stdin, never on disk; otherwise
    OCR is declared unavailable in the snapshot). If it cannot
-   read, the expected text/window is absent, or the frame does
-   not stabilise: **STOP** — 409 `read_before_act_*`,
+   read or the expected text/window is absent: **STOP**. Frame
+   stability tolerates cursor/clock/caret/small animation (exact or
+   near-identical pixels, metrics declared); zoom may enter on a
+   semantically verified target while the wider frame animates
+   (`animated_frame_tolerated:true`): — 409 `read_before_act_*`,
    `executed=false`, snapshot attached, no input sent. Never
    work around that stop with blind clicks; re-read with the
    `read_snapshot` action/verb, fix the expectation or the view,
    then retry. The successful report rides in the result as
    `read_before_act`.
-11. Mosaic + momentary lens (v80): default view is both/all
+11. Mosaic + momentary lens (v81): default view is both/all
    monitors together (`monitor=all`, alias `mosaic`). The top-right
    dot always has the monitor choice: one monitor only or all
    together. When text is too small, use the one simple command
@@ -82,7 +85,7 @@ state, consent and results are exposed in the DOM.
    `zoom click <visible text>` (or verb `zoom_click`, or `zoom`
    with `click:true`) semantic-invokes the same identity, re-reads
    to verify, then restores the previous view. Aliases: `lens`,
-   `lente`, `lens_click`. Never set coordinates or hunt HUD
+   `lente`, `lens_click`. Fill the local command box atomically in one set-value/paste block and verify its content; never type commands letter-by-letter. Never set coordinates or hunt HUD
    buttons/panels for this. Ambiguous, missing, offscreen or
    unreadable targets stop with no click and the previous view
    restored.

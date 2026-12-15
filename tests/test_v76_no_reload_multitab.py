@@ -27,10 +27,10 @@ def make_agent(tmp):
 
 class V76NoReloadMultiTab(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
-        self.assertIn("CONTRACT_VERSION = 'v80.1'", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
+        self.assertIn("CONTRACT_VERSION = 'v81.1'", PAGE)
 
     def test_no_automatic_reload_or_navigation(self):
         for forbidden in ("location.reload", "location.replace",
@@ -54,9 +54,9 @@ class V76NoReloadMultiTab(unittest.TestCase):
         self.assertIn("reconnectInPlace('bfcache-restore')", PAGE)
 
     def test_refresh_multitab_shared_state_page(self):
-        for needle in ("muse-control-shared-state-v80",
-                       "muse-control-client-id-v80",
-                       "BroadcastChannel('muse-control-v80')",
+        for needle in ("muse-control-shared-state-v81",
+                       "muse-control-client-id-v81",
+                       "BroadcastChannel('muse-control-v81')",
                        "adoptSharedState",
                        "server session is authoritative",
                        "stale saved monitor",

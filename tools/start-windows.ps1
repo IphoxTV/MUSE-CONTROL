@@ -39,7 +39,7 @@ if ($OpenBrowser) { $Arguments += '--open-browser' }
 
 & $Command @Prefix -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)'
 if ($LASTEXITCODE -ne 0) { throw 'Serve Python 3.10 o superiore (testato 3.12).' }
-Write-Host 'Starting MUSE//CONTROL v80. Keep this window open.'
-Write-Host 'Tab closed? Run this again: an already-running agent reopens your tab authenticated (v80).'
+Write-Host 'Starting MUSE//CONTROL v81. Keep this window open.'
+Write-Host 'Tab closed? Run this again: an already-running agent reopens your tab authenticated (v81).'
 & $Command @Arguments
 exit $LASTEXITCODE

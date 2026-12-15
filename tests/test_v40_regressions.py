@@ -47,14 +47,14 @@ def expect_physical_not_armed(fn):
 
 
 def test_version_and_indicator():
-    assert agent.APP_VERSION == "v80"
-    assert "PAGE_VERSION = 'v80'" in PAGE
-    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
+    assert agent.APP_VERSION == "v81"
+    assert "PAGE_VERSION = 'v81'" in PAGE
+    assert "CONTRACT_VERSION = 'v81.1'" in PAGE
     assert "Physical input: DISARMED" in PAGE
     assert "mouse utente protetto" in PAGE
     assert "wsPhysicalToggle" in PAGE
     assert "set_physical_input" in PAGE
-    assert "v80" in README
+    assert "v81" in README
 
 
 def test_physical_default_disarmed_and_gate():

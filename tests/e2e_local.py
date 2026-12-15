@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """E2E locale riproducibile: Xvfb + demo_desktop + agente + Chromium.
 
-v80: mosaic default + dot monitor choice (one/all) + Shift+click
+v81: mosaic default + dot monitor choice (one/all) + Shift+click
 momentary lens; dezoom by click/Esc restores the exact previous
 view (chosen single monitor or mosaic).
 v77: no auto-reload (F5/Ctrl+R in local panels blocked, reconnect
@@ -186,7 +186,9 @@ def main(argv: list[str]) -> int:
             page.keyboard.press("Control+k")
             page.wait_for_timeout(300)
             assert page.is_visible("#cmdPanel")
-            page.fill("#cmdInput", "status")
+            atomic = page.evaluate("() => window.museControlSetCommand('status')")
+            assert atomic["verified"] is True and atomic["atomic"] is True, atomic
+            assert page.evaluate("() => document.getElementById('cmdInput').dataset.valueVerified") == "true"
             page.keyboard.press("F5")
             page.keyboard.press("Control+r")
             page.wait_for_timeout(700)
@@ -200,9 +202,9 @@ def main(argv: list[str]) -> int:
             page.wait_for_timeout(300)
             shared_before = page.evaluate("""() => ({
               client: localStorage.getItem(
-                'muse-control-client-id-v80'),
+                'muse-control-client-id-v81'),
               shared: JSON.parse(localStorage.getItem(
-                'muse-control-shared-state-v80') || '{}'),
+                'muse-control-shared-state-v81') || '{}'),
               monitor: document.getElementById('screen').alt,
             })""")
             # Manual refresh recovers same session/screen/state.
@@ -212,9 +214,9 @@ def main(argv: list[str]) -> int:
                 ".dataset.state === 'approved'", timeout=15000)
             shared_after = page.evaluate("""() => ({
               client: localStorage.getItem(
-                'muse-control-client-id-v80'),
+                'muse-control-client-id-v81'),
               shared: JSON.parse(localStorage.getItem(
-                'muse-control-shared-state-v80') || '{}'),
+                'muse-control-shared-state-v81') || '{}'),
               monitor: document.getElementById('screen').alt,
             })""")
             assert shared_after["client"] == shared_before["client"], (
@@ -233,7 +235,7 @@ def main(argv: list[str]) -> int:
             status2 = page2.evaluate("""async () => {
               const r = await fetch('/api/status?client_id=' +
                 encodeURIComponent(localStorage.getItem(
-                  'muse-control-client-id-v80')) +
+                  'muse-control-client-id-v81')) +
                 '&tab_id=e2e-tab-2', {cache:'no-store'});
               return await r.json();
             }""")
@@ -260,7 +262,7 @@ def main(argv: list[str]) -> int:
                         .map(b => b.id)};
             }""")
             assert menu["visible"], menu
-            assert menu["w"] <= 224 and menu["h"] <= 360, menu
+            assert menu["w"] <= 276 and menu["h"] <= 360, menu
             assert menu["rows"] == ["recoveryBtn", "cmdBtn",
                                     "physicalDot", "consentBtn"], menu
             dot_options = page.evaluate("""() => [...document
@@ -270,6 +272,8 @@ def main(argv: list[str]) -> int:
             assert "All together" in dot_options[0][1], dot_options
             assert any(v == "1" and "only" in t
                        for v, t in dot_options), dot_options
+            selector_w = page.evaluate("() => document.getElementById('dotMonitor').getBoundingClientRect().width")
+            assert selector_w >= 168, selector_w
             if shot_dir:
                 page.screenshot(path=str(shot_dir / "menu.png"))
             # Dot choice + exact dezoom return, both views.
@@ -309,7 +313,7 @@ def main(argv: list[str]) -> int:
                     ".dataset.lensActive === 'false' && document"
                     ".getElementById('dotMonitor').value === value && "
                     "String(monitor) === value && !screenInfo.cropRegion",
-                    arg=value, timeout=10000)
+                    arg=value, timeout=20000)
                 page.wait_for_timeout(500)
 
             # Mosaic -> lens -> click -> mosaic.
@@ -445,7 +449,7 @@ def main(argv: list[str]) -> int:
             })""")
             assert not hud["hudClosed"], hud
             assert hud["workspace"] != "none", hud
-            assert "v80" in hud["status"], hud["status"][:300]
+            assert "v81" in hud["status"], hud["status"][:300]
             direct_log = page.text_content("#wsDirectLog") or ""
             assert direct_log.startswith("Last direct:"), direct_log
             assert "Direct" in direct_log, direct_log

@@ -703,7 +703,7 @@ class InputMixin:
     def _click_linux(self, x: int, y: int, button: str, double: bool) -> None:
         xdotool = shutil.which("xdotool")
         if not xdotool:
-            # v80 E2E on a fresh VM: xdotool may be absent while the
+            # v81 E2E on a fresh VM: xdotool may be absent while the
             # XTest path used by direct clicks is available. Physical
             # Linux click falls back to the same server-side XTest;
             # Windows never reaches here.

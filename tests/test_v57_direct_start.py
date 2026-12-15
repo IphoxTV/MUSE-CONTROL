@@ -327,10 +327,10 @@ class PageToastTests(unittest.TestCase):
         self.assertEqual(DIRECT.count("user32.SendInput("), 1)  # keyboard-only Start v62
 
     def test_version_v62(self):
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
-        self.assertIn("<title>MUSE//CONTROL v80</title>", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
+        self.assertIn("<title>MUSE//CONTROL v81</title>", PAGE)
 
 
 if __name__ == "__main__":

@@ -91,9 +91,9 @@ class V71Tests(unittest.TestCase):
             self.assertFalse(state["physical_recovery_only"])
 
     def test_version_docs(self):
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
         self.assertIn("single dot", README)
         self.assertIn("at least 10 seconds", README)
         self.assertIn("#physicalDot", GUIDE)

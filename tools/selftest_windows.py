@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test Windows automatico MUSE//CONTROL (backend v80).
+"""Self-test Windows automatico MUSE//CONTROL (backend v81).
 
 One-click (default, anche da tools/SELFTEST.bat e dal task ONLOGON):
 modo ``quick``/audit — pochi secondi, nessun input fisico/semantico,

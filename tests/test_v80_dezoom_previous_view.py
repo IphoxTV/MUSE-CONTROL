@@ -1,4 +1,4 @@
-"""v80: dezoom restores the exact previous view, not just mosaic."""
+"""v81: dezoom restores the exact previous view, not just mosaic."""
 import sys
 import tempfile
 import unittest
@@ -145,13 +145,13 @@ class DezoomPreviousView(unittest.TestCase):
             self.assertFalse(local._transient_lens)
 
     def test_page_contract_catalog_guide_readme(self):
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
         self.assertIn("returnToPreviousView", PAGE)
         self.assertIn("applyPreviousView", PAGE)
         self.assertIn("return_to_previous_view:true", PAGE)
         self.assertIn("click/Esc returns to previous view", PAGE)
         self.assertNotIn("monitor:'all', return_to_mosaic:true", PAGE)
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
         with tempfile.TemporaryDirectory() as tmp:
             local = fake_agent(tmp)
             catalog = local.command_catalog()
@@ -166,7 +166,7 @@ class DezoomPreviousView(unittest.TestCase):
                 "lens_dezoom_restores_exact_previous_view"])
         self.assertIn("exact previous view", GUIDE)
         self.assertIn("exact previous view", README)
-        self.assertIn("Current release: v80", README)
+        self.assertIn("Current release: v81", README)
 
 
 if __name__ == "__main__":

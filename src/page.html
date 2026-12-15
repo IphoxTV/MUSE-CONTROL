@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MUSE//CONTROL v80</title>
+<title>MUSE//CONTROL v81</title>
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
@@ -93,7 +93,7 @@
   #controlDot[data-state="pending"] { background:#f59e0b;
     border-color:#fde68a; }
   #controlMenu { display:none; position:fixed; right:8px; top:32px;
-    z-index:71; width:min(224px,calc(100vw - 16px));
+    z-index:71; width:min(276px,calc(100vw - 16px));
     max-height:min(60vh,360px); max-height:min(60dvh,360px);
     overflow:auto; padding:5px; border-radius:11px;
     background:rgba(10,12,16,.97); color:#fff; font-size:12px;
@@ -120,7 +120,7 @@
   #controlMenu .monitorChoice { display:flex; align-items:center;
     gap:7px; padding:5px 8px; }
   #controlMenu .monitorChoice label { flex:0 0 auto; font-size:12px; }
-  #dotMonitor { flex:1 1 auto; min-width:0; max-width:150px;
+  #dotMonitor { flex:1 1 auto; min-width:168px; max-width:none; width:100%; text-overflow:clip;
     padding:4px 6px; border-radius:7px; color:#fff;
     background:#1c2533; border:1px solid rgba(255,255,255,.3);
     font-size:12px; }
@@ -628,7 +628,7 @@
 <div id="error" role="alert"></div>
 <div id="onboarding" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
   <div class="card">
-    <h1 id="onboardingTitle">MUSE//CONTROL v80</h1>
+    <h1 id="onboardingTitle">MUSE//CONTROL v81</h1>
     <ul>
       <li><strong>Monitors:</strong> both screens together (mosaic) by default; choose one monitor or all together from the top-right dot. Shift+click zooms only for that click, then dezoom returns to the exact previous view: the chosen single monitor, or the mosaic.</li>
       <li><strong>Top-right dot:</strong> one dot opens a small menu: recovery, commands, physical input. No fixed labels at rest.</li>
@@ -643,6 +643,49 @@
 </div>
 <script>
 const $ = id => document.getElementById(id);
+
+// v81: local command/editor fields are filled atomically, like code
+// production: one set-value/paste block, never simulated letter-by-
+// letter typing. Content is read back and verified immediately.
+function setFieldValueAtomic(el, text, options = {}) {
+  if (!el) return {ok:false, verified:false, error:'field missing'};
+  const wanted = String(text ?? '');
+  const proto = el.tagName === 'TEXTAREA'
+    ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(el, wanted); else el.value = wanted;
+  el.dispatchEvent(new InputEvent('input', {bubbles:true,
+    inputType:'insertReplacementText', data:null}));
+  el.dispatchEvent(new Event('change', {bubbles:true}));
+  const actual = String(el.value ?? '');
+  const verified = actual === wanted.replace(/\r\n?/g, '\n');
+  el.dataset.atomicValue = 'true';
+  el.dataset.valueVerified = String(verified);
+  el.dataset.valueLength = String(actual.length);
+  if (options.focus) { el.focus(); el.setSelectionRange?.(actual.length, actual.length); }
+  return {ok:verified, verified, length:actual.length,
+    atomic:true, simulated_typing:false};
+}
+function insertFieldBlockAtomic(el, text) {
+  if (!el) return {ok:false, verified:false};
+  const block = String(text ?? '');
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  el.setRangeText(block, start, end, 'end');
+  el.dispatchEvent(new InputEvent('input', {bubbles:true,
+    inputType:'insertFromPaste', data:null}));
+  const verified = el.value.includes(block.replace(/\r\n?/g, '\n'));
+  el.dataset.atomicPaste = 'true';
+  el.dataset.valueVerified = String(verified);
+  return {ok:verified, verified, length:el.value.length,
+    atomic:true, simulated_typing:false};
+}
+window.museControlSetField = (id, text) =>
+  setFieldValueAtomic($(id), text, {focus:true});
+window.museControlSetCommand = text => {
+  setCmdOpen(true);
+  return setFieldValueAtomic($('cmdInput'), text, {focus:true});
+};
 const stage = $('stage');
 const screenImg = $('screen');
 const keys = $('keys');
@@ -675,8 +718,8 @@ function storageGet(key) {
 // chiave nuova = default nuovo, vecchie chiavi rimosse. Editor e
 // job migrano in modo sicuro nelle loro sezioni (contenuto sì,
 // fiducia/sha/stato/sorgente no: bozza legacy mai "corrente").
-const MONITOR_STORAGE_KEY = 'muse-control-monitor-v80';
-const SHARED_STATE_KEY = 'muse-control-shared-state-v80';
+const MONITOR_STORAGE_KEY = 'muse-control-monitor-v81';
+const SHARED_STATE_KEY = 'muse-control-shared-state-v81';
 const NO_AUTO_RELOAD = true; // v77: reconnect in place, never reload
 function readSharedState() {
   try {
@@ -793,7 +836,7 @@ let desktopUiaHereShown = 0, desktopUiaHereTotal = 0;
 let portaQuiRenderedWindows = []; // righe Porta qui davvero rese
 // v52 overlay classico: toggle persistito + dropdown collassati a
 // riposo. Espandere e' temporaneo (azione/Esc/toggle richiudono).
-let overlayEnabled = (storageGet('muse-control-overlay-v80') || safeStorage.get('localStorage','muse-control-overlay-v75')) === '1';
+let overlayEnabled = (storageGet('muse-control-overlay-v81') || safeStorage.get('localStorage','muse-control-overlay-v75')) === '1';
 let portaQuiExpanded = false, desktopExpanded = false;
 let launcherExpanded = false, menuStackExpanded = false;
 let portaQuiSummaryVisible = false;
@@ -1049,7 +1092,7 @@ function physicalPageAllowed(payload) {
 // fisico armato E foreground ancora uguale al target. Brave/chat/
 // MUSE//CONTROL/shell non sono mai target: default semantic_set_value.
 let lockedTypeTarget = null; // target_identity + lockedAt
-const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v80';
+const TYPE_TARGET_STORAGE_KEY = 'muse-control-type-target-v81';
 function persistTypeTarget() {
   if (lockedTypeTarget) {
     const identity = typeTargetIdentity(lockedTypeTarget);
@@ -1460,16 +1503,16 @@ function safeId(prefix) {
 // (localStorage), plus a per-load tab id. Refresh recovers the same
 // client/monitor/target; another tab joins the same session/screen.
 let clientId = safeStorage.get('localStorage',
-    'muse-control-client-id-v80') ||
+    'muse-control-client-id-v81') ||
   storageGet('muse-control-client-id-v53');
 if (!clientId) clientId = safeId('client');
-safeStorage.set('localStorage', 'muse-control-client-id-v80', clientId);
+safeStorage.set('localStorage', 'muse-control-client-id-v81', clientId);
 safeStorage.set('sessionStorage', 'muse-control-client-id-v53', clientId);
 const tabId = safeId('tab');
 let sharedChannel = null;
 try {
   if (typeof BroadcastChannel !== 'undefined') {
-    sharedChannel = new BroadcastChannel('muse-control-v80');
+    sharedChannel = new BroadcastChannel('muse-control-v81');
   }
 } catch (error) { sharedChannel = null; }
 function newCommandId() { return safeId('cmd'); }
@@ -1971,10 +2014,10 @@ function engineLabel() {
     /fallback/i.test(screenInfo.captureMode || '');
   return fallback ? `⚠ fallback ${name}` : name;
 }
-const PAGE_VERSION = 'v80';
+const PAGE_VERSION = 'v81';
 let serverVersion = '', serverBuildHash = '', serverDiskMismatch = false;
 function versionBannerText() {
-  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v80';
+  if (!serverVersion) return ' · ⚠ agent without a version: old process running, close its black window and restart START.bat v81';
   if (serverVersion !== PAGE_VERSION) return ` · ⚠ agent version ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent and restart START.bat`;
   if (serverDiskMismatch) return ' · ⚠ files on disk differ from the running process (extracted over a live agent): restart START.bat';
   return ` · ${PAGE_VERSION}`;
@@ -2300,7 +2343,7 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 8000) {
     return {response, data};
   } finally { clearTimeout(timer); }
 }
-const CONTRACT_VERSION = 'v80.1';
+const CONTRACT_VERSION = 'v81.1';
 // v62 deadline unica client/server: server direct <=18 s, pagina
 // 25 s (mai abort a 8 s mentre strategie touch/SC sono in corso).
 const ACTION_TIMEOUT_MS = {
@@ -5085,7 +5128,7 @@ async function loadStatusNow() {
   if (serverVersion && serverVersion !== PAGE_VERSION) {
     showError(`Agent ${serverVersion} ≠ page ${PAGE_VERSION}: close the old agent's black window and restart START.bat from the folder ${PAGE_VERSION}.`);
   } else if (!serverVersion) {
-    showError('Agent without a version (old process): close its black window and restart START.bat v80.');
+    showError('Agent without a version (old process): close its black window and restart START.bat v81.');
   } else if (serverDiskMismatch) {
     showError('Files on disk differ from the running process: restart START.bat (extracted over a live agent).');
   }
@@ -5275,6 +5318,7 @@ function returnToMosaicView(reason='lens') {
   return returnToPreviousView(reason);
 }
 async function openTransientLens(point) {
+  await switchChain.catch(() => {});
   const mapping = lastPointMapping || pointMappingFor(point.x, point.y);
   let bounds = mapping && mapping.monitor_bounds;
   let owner = mapping && mapping.monitor_number;
@@ -5996,6 +6040,12 @@ window.addEventListener('keydown', event => {
     return;
   }
   if (event.key === 'F2' && isEditableField(event.target, false)) return;
+  if (event.key === 'Escape' && transientLensActive &&
+      !(event.target && ['cmdInput','wsText','wsClipArea'].includes(event.target.id))) {
+    event.preventDefault(); event.stopPropagation();
+    if (!event.repeat) returnToPreviousView('lens_escape');
+    return;
+  }
   if (event.key === 'Escape' && event.target &&
       ['wsQuery','wsAppQuery'].includes(event.target.id)) {
     // Primo Esc locale: cancella ricerca e torna al monitor;
@@ -6346,7 +6396,7 @@ function refreshEditorLabel() {
 // salvati a ogni modifica/caricamento, ripristinati al reload.
 // Prima la bozza veniva scritta su pagehide e mai riletta: reload
 // = editor vuoto o restored-unknown senza sorgente.
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v80';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v81';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48',
   'muse-editor-draft'];
 const EDITOR_DRAFT_LEGACY_KEY = EDITOR_DRAFT_LEGACY_KEYS[0];
@@ -6510,7 +6560,7 @@ function restoreEditorDraft() {
   return true;
 }
 function setEditorContent(text, label, source = 'file', sourcePath = '', newlineStyle = '') {
-  $('wsText').value = text;
+  setFieldValueAtomic($('wsText'), text);
   // textarea normalizza CRLF/CR->LF: loaded = valore DOM, mai grezzo
   editorLoadedText = $('wsText').value;
   editorNewlineStyle = newlineStyle || detectNewlineStyle(text);
@@ -6538,7 +6588,7 @@ function editorTextForSave() {
 }
 function clearEditor(note) {
   // Editor pulito: niente contenuto residuo di un altro file/contesto.
-  $('wsText').value = '';
+  setFieldValueAtomic($('wsText'), '');
   editorLoadedText = ''; editorDirty = false; editorOverwriteArmed = '';
   editorNewlineStyle = 'none';
   editorSource = 'empty'; editorSourcePath = ''; editorSourcePaths = [];
@@ -6846,7 +6896,7 @@ function renderCmdTemplates() {
     btn.textContent = tpl.label;
     btn.setAttribute('aria-label', 'Command template: ' + tpl.label);
     btn.addEventListener('click', () => {
-      $('cmdInput').value = tpl.text;
+      setFieldValueAtomic($('cmdInput'), tpl.text);
       cmdIdemKey = '';
       if (tpl.run) {
         const payload = cmdPayload(false);
@@ -6874,7 +6924,7 @@ async function refreshCmdSuggest() {
       btn.textContent = item.label;
       btn.setAttribute('aria-label', 'Suggestion: ' + item.label);
       btn.addEventListener('click', () => {
-        $('cmdInput').value = item.text;
+        setFieldValueAtomic($('cmdInput'), item.text);
         cmdIdemKey = '';
         $('cmdInput').focus();
       });
@@ -6910,6 +6960,15 @@ $('cmdInput').addEventListener('input', () => {
   clearTimeout(cmdSuggestTimer);
   cmdSuggestTimer = setTimeout(refreshCmdSuggest, 300);
 });
+for (const fieldId of ['cmdInput', 'wsText', 'wsClipText']) {
+  const field = $(fieldId);
+  if (field) field.addEventListener('paste', event => {
+    const block = event.clipboardData?.getData('text');
+    if (block == null) return;
+    event.preventDefault();
+    insertFieldBlockAtomic(field, block);
+  });
+}
 $('cmdInput').addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
@@ -6932,7 +6991,7 @@ renderCmdTemplates();
 $('wsToggleOverlay').addEventListener('click', event => {
   overlayEnabled = !overlayEnabled;
   if (!overlayEnabled) collapseOverlayStacks();
-  safeStorage.set('localStorage', 'muse-control-overlay-v80',
+  safeStorage.set('localStorage', 'muse-control-overlay-v81',
     overlayEnabled ? '1' : '0');
   event.target.setAttribute('aria-pressed', String(overlayEnabled));
   // Stato derivato subito: niente status "overlay nascosto" stale
@@ -9805,7 +9864,7 @@ $('wsMonitor').addEventListener('blur', () => {
 // v50: onboarding versionato. Il "non mostrare più" <=v48 NON
 // viene ereditato (guida/default vecchi non sopprimono la v50):
 // chiavi legacy rimosse, seen/never solo v50.
-const ONBOARDING_KEY = 'muse-control-onboarding-v80';
+const ONBOARDING_KEY = 'muse-control-onboarding-v81';
 const ONBOARDING_LEGACY_KEYS = ['muse-control-onboarding-v48',
   'muse-control-onboarding', 'muse-control-onboarding-v29'];
 ONBOARDING_LEGACY_KEYS.forEach(key => {

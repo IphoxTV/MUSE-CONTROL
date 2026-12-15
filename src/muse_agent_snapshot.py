@@ -253,7 +253,7 @@ class SnapshotMixin:
         }
 
     def return_to_mosaic(self, reason: str = "lens") -> dict[str, Any]:
-        """Compatibility alias; v80 restores the previous view."""
+        """Compatibility alias; v81 restores the previous view."""
         return self.return_to_previous_view(reason)
 
     def _transient_lens_click(self, action: str) -> bool:
@@ -589,12 +589,39 @@ class SnapshotMixin:
                     "reason": f"OCR fallito: {type(exc).__name__}: {exc}"}
 
     # -- snapshot semantico -------------------------------------------
+    @staticmethod
+    def _frame_similarity(jpeg1: bytes, jpeg2: bytes) -> dict[str, Any]:
+        """Perceptual stability: cursor/clock/small animation tolerated.
+
+        Exact JPEG hashes change for a blinking caret, taskbar clock,
+        cursor compositing or a small animated badge.  Downsampled
+        grayscale comparison declares the changed fraction; only a
+        near-identical frame counts as tolerant-stable.
+        """
+        try:
+            from PIL import Image
+            frames=[]
+            for jpeg in (jpeg1,jpeg2):
+                image=Image.open(io.BytesIO(jpeg)).convert("L")
+                image=image.resize((96,54))
+                frames.append(list(image.getdata()))
+            diffs=[abs(a-b) for a,b in zip(*frames)]
+            changed=sum(1 for d in diffs if d>12)/max(1,len(diffs))
+            mean=sum(diffs)/max(1,len(diffs))
+            return {"available":True,"mean_abs_diff":round(mean,4),
+                    "changed_fraction":round(changed,6),
+                    "tolerant_stable":bool(changed<=0.02 and mean<=2.0)}
+        except Exception as exc:
+            return {"available":False,"mean_abs_diff":None,
+                    "changed_fraction":None,"tolerant_stable":False,
+                    "error":f"{type(exc).__name__}: {exc}"}
+
     def _stable_frame_pair(self, monitor: str,
                            timeout_ms: int) -> dict[str, Any]:
-        """Due frame consecutivi: stabile solo se hash identici.
+        """Frame stability: exact hash or near-identical pixels.
 
-        Riprova coppie finche' il budget scade (cursore/orologio/
-        animazioni); dichiara tentativi e hash, mai stabile a parole.
+        Cursor/clock/caret/small animations do not make the screen
+        unreadable.  Metrics are declared; large changes stay unstable.
         """
         deadline = time.monotonic() + max(0, timeout_ms) / 1000.0
         attempts = 0
@@ -602,6 +629,7 @@ class SnapshotMixin:
         last_info: dict[str, Any] = {}
         last_jpeg = b""
         error = ""
+        similarity: dict[str, Any] = {}
         while True:
             attempts += 1
             try:
@@ -615,17 +643,27 @@ class SnapshotMixin:
             last_jpeg, last_info = jpeg2, dict(info2 or {})
             hashes = [hashlib.sha256(jpeg1).hexdigest(),
                       hashlib.sha256(jpeg2).hexdigest()]
-            if hashes[0] == hashes[1] and jpeg1:
-                return {"stable": True, "attempts": attempts,
+            similarity=self._frame_similarity(jpeg1,jpeg2) if jpeg1 and jpeg2 else {}
+            exact=bool(hashes[0]==hashes[1] and jpeg1)
+            tolerant=bool(similarity.get("tolerant_stable"))
+            if exact or tolerant:
+                return {"stable": True, "exact_stable":exact,
+                        "tolerant_stable":tolerant,
+                        "stability_kind":"exact" if exact else "tolerant_animation_cursor_clock",
+                        "similarity":similarity,
+                        "attempts": attempts,
                         "frame_hashes": hashes,
-                        "frame_hash": hashes[0],
+                        "frame_hash": hashes[0] if exact else None,
                         "frame_bytes": len(jpeg2),
                         "info": last_info, "_jpeg": last_jpeg,
                         "error": ""}
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.12)
-        return {"stable": False, "attempts": attempts,
+        return {"stable": False, "exact_stable":False,
+                "tolerant_stable":False,"stability_kind":"unstable",
+                "similarity":similarity,
+                "attempts": attempts,
                 "frame_hashes": hashes, "frame_hash": None,
                 "frame_bytes": len(last_jpeg), "info": last_info,
                 "_jpeg": last_jpeg, "error": error}
@@ -699,8 +737,9 @@ class SnapshotMixin:
             reasons.append("UIA vuota: 0 elementi, 0 finestre")
         if frame["error"]:
             reasons.append(f"frame non catturabile: {frame['error']}")
-        if not ocr["available"]:
-            reasons.append(f"OCR non disponibile: {ocr['reason']}")
+        ocr_note = "" if ocr["available"] else f"OCR unavailable (declared): {ocr['reason']}"
+        if not ocr["available"] and not uia_readable:
+            reasons.append(ocr_note)
 
         # Testi semantici cercabili (nome/valore elemento, titoli).
         texts: list[dict[str, Any]] = []
@@ -771,6 +810,8 @@ class SnapshotMixin:
             "ocr": {k: v for k, v in ocr.items() if k != "text"},
             "ocr_text_chars": len(ocr.get("text") or ""),
             "unreadable_reasons": reasons,
+            "notes": [ocr_note] if ocr_note else [],
+            "ocr_unavailable_declared": not ocr["available"],
             "elapsed_ms": int((time.monotonic() - started) * 1000),
         }
         # Verifica attese (se dichiarate) sullo snapshot appena letto.
@@ -778,9 +819,12 @@ class SnapshotMixin:
                                              windows, foreground,
                                              ocr.get("text") or "")
         snapshot["verification"] = verification
+        snapshot["semantic_stable"] = bool(
+            readable and verification["ok"] and (elements or windows))
+        snapshot["frame_stable"] = bool(frame["stable"])
         snapshot["verified"] = bool(
-            readable and frame["stable"]
-            and verification["ok"])
+            snapshot["semantic_stable"]
+            and (frame["stable"] or verification["expected_declared"]))
         return snapshot
 
     @staticmethod
@@ -856,7 +900,7 @@ class SnapshotMixin:
                 "expected_declared": bool(checks)}
 
 
-    # -- v80 lens / zoom (no coordinates, no HUD controls) ----------
+    # -- v81 lens / zoom (no coordinates, no HUD controls) ----------
     @staticmethod
     def _lens_bounds(item: dict[str, Any]) -> dict[str, int] | None:
         raw = item.get("bounds") if isinstance(item.get("bounds"), dict) else {}
@@ -997,7 +1041,7 @@ class SnapshotMixin:
                      str(payload.get("action") or "").lower() in {"zoom_click", "lens_click"})
         monitor = self.normalize_monitor(str(args.get("monitor") or "") or None)
         # Read-before-act is intrinsic, not opt-in, for lens+click.
-        guard_args = {**args, "monitor": monitor, "read_before_act": True}
+        guard_args = {**args, "monitor": monitor, "read_before_act": True, "allow_animated_frame": True}
         if args.get("text") or args.get("query") or args.get("name"):
             guard_args.setdefault("expected_text", str(args.get("text") or args.get("query") or args.get("name")))
         if args.get("window") or args.get("title"):
@@ -1162,7 +1206,18 @@ class SnapshotMixin:
                 "schermo non leggibile: "
                 + "; ".join(snapshot["unreadable_reasons"]
                             or ["nessuna fonte semantica"]))
-        if not snapshot["frame"]["stable"]:
+        animated_tolerated = bool(
+            not snapshot["frame"]["stable"] and snapshot["readable"]
+            and snapshot["verification"]["ok"]
+            and (payload.get("allow_animated_frame") is True
+                 or action in {"zoom", "lens", "zoom_click"}))
+        snapshot["frame"]["animated_tolerated"] = animated_tolerated
+        snapshot["animated_frame_tolerated"] = animated_tolerated
+        if animated_tolerated:
+            snapshot["verified"] = True
+            snapshot.setdefault("notes", []).append(
+                "animated frame tolerated: semantic target verified")
+        if not snapshot["frame"]["stable"] and not animated_tolerated:
             problems.append(
                 "frame non stabile dopo "
                 f"{snapshot['frame']['attempts']} coppie "

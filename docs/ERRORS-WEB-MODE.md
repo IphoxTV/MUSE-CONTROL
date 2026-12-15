@@ -1,4 +1,4 @@
-# Web-mode errors and root fixes (v80)
+# Web-mode errors and root fixes (v81)
 
 Field errors reported while an assistant used MUSE//CONTROL through the
 browser page on the real PC, and the root fix for each. This file is the
@@ -372,3 +372,27 @@ mosaic. The page applies the server-restored state and uses its local
 remembered state only as a failure fallback, never a hard-coded
 mosaic. Covered by `tests/test_v80_dezoom_previous_view.py` and the
 local E2E for both single-monitor and mosaic dezoom.
+
+## 27. Real v80 audit/zoom false blocks (v81)
+
+Real-PC v80 trial: audit declared Start ambiguous in `monitor=all`
+because two taskbars legitimately expose one Start per monitor;
+`read_snapshot.frame_stable=false` blocked zoom on animated frames;
+the dot selector truncated "All together (mosaic)"; OCR unavailable
+was declared. Root fixes: audit resolves Start per monitor in mosaic
+view and only calls same-monitor distinct bounds ambiguous; frame
+stability is exact-hash OR near-identical downsampled pixels
+(cursor/clock/caret/small animation tolerated with declared metrics);
+zoom enters when the semantic target is verified even if the wider
+frame keeps animating (`animated_frame_tolerated:true`), while missing
+or ambiguous targets still stop; OCR unavailable is a declared note,
+not unreadable when UIA/windows are readable; dot menu/selector are
+wide enough for the full label. Covered by
+`tests/test_v81_real_v80_fixes.py` and local E2E.
+
+Command-box follow-up in the same real trial: filling commands
+letter-by-letter is not acceptable. Local command/editor fields now
+use one atomic set-value or paste block (`setFieldValueAtomic` /
+`insertFieldBlockAtomic`, exposed as `museControlSetCommand`), dispatch
+one input/change, and read back `valueVerified` immediately; no
+simulated typing in local fields.

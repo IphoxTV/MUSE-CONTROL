@@ -201,8 +201,8 @@ class V77ReadBeforeAct(unittest.TestCase):
             self.assertEqual(snap["ocr"]["available"],
                              bool(shutil.which("tesseract")))
             if not snap["ocr"]["available"]:
-                self.assertIn("OCR non disponibile",
-                              " ".join(snap["unreadable_reasons"]))
+                self.assertIn("OCR unavailable",
+                              " ".join(snap["notes"]))
             checks = snap["verification"]["checks"]
             self.assertTrue(all(c["found"] for c in checks))
             self.assertEqual(checks[0]["via"], "uia.name")

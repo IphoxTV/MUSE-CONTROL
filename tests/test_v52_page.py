@@ -79,9 +79,9 @@ def _function_source(name: str) -> str:
 
 
 def test_version_and_honest_menu_descriptions() -> None:
-    assert "<title>MUSE//CONTROL v80</title>" in PAGE
-    assert "PAGE_VERSION = 'v80'" in PAGE
-    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
+    assert "<title>MUSE//CONTROL v81</title>" in PAGE
+    assert "PAGE_VERSION = 'v81'" in PAGE
+    assert "CONTRACT_VERSION = 'v81.1'" in PAGE
     # v55: HUD solo recupero, overlay off di default; chip Menu
     # resta solo-extra quando l'overlay recupero e' acceso.
     assert "Menu only extra items over the cap" in PAGE

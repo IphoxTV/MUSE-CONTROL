@@ -54,7 +54,7 @@ class V71CompactUiTests(unittest.TestCase):
             self.assertIn(label, menu)
         self.assertIn("#controlDot { position:fixed; right:10px; "
                       "top:10px", PAGE)
-        self.assertIn("width:min(224px,calc(100vw - 16px))", PAGE)
+        self.assertIn("width:min(276px,calc(100vw - 16px))", PAGE)
         self.assertIn("function setControlMenu", PAGE)
         self.assertIn("$('controlDot').addEventListener('click'", PAGE)
         # Physical state is visible on the single dot and menu row.
@@ -112,9 +112,9 @@ class V71CompactUiTests(unittest.TestCase):
             direct = a._technical_audit_runner()._check_direct_primary_no_hud(
                 audit._Context(a, {}))
             self.assertEqual(direct["status"], "pass", direct)
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
         self.assertIn("single dot", README.lower())
         self.assertIn("collapsed", README.lower())
         self.assertIn("#controlDot", GUIDE)

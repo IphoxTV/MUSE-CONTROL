@@ -1,4 +1,4 @@
-"""v79/v80: mosaic default, dot choice, exact dezoom return."""
+"""v79/v81: mosaic default, dot choice, exact dezoom return."""
 import sys
 import tempfile
 import unittest
@@ -100,10 +100,10 @@ class MosaicLensDot(unittest.TestCase):
         self.assertIn("event.shiftKey && event.button === 0", PAGE)
         self.assertIn("data-lens-gesture=\"Shift+click\"", PAGE)
         self.assertIn("Shift+click: momentary lens", PAGE)
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
 
     def test_catalog_status_guide_readme(self):
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
         with tempfile.TemporaryDirectory() as tmp:
             local = fake_agent(tmp)
             catalog = local.command_catalog()
@@ -123,7 +123,7 @@ class MosaicLensDot(unittest.TestCase):
         self.assertIn("Shift+click", GUIDE)
         self.assertIn("dot always has the monitor choice", GUIDE)
         self.assertIn("Lens only for the click", README)
-        self.assertIn("Current release: v80", README)
+        self.assertIn("Current release: v81", README)
 
 
 if __name__ == "__main__":

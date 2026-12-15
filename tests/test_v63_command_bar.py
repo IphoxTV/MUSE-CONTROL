@@ -276,8 +276,8 @@ class V63Tests(unittest.TestCase):
         # Barra fuori dal workspace HUD: cmdBtn prima di workspace.
         self.assertLess(PAGE.index('id="cmdBtn"'),
                         PAGE.index('id="workspace"'))
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
         contract.validate_payload("command", {
             "action": "command", "verb": "write", "dry_run": True,
             "idempotency_key": "k", "args": {}})

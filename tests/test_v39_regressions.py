@@ -30,20 +30,20 @@ def make_agent(tmp, **kw):
 
 
 def test_version_contract_visible_everywhere():
-    assert agent.APP_VERSION == "v80"
-    assert "v50" in PAGE and "PAGE_VERSION = 'v80'" in PAGE
-    assert "MUSE//CONTROL v80" in START_BAT
+    assert agent.APP_VERSION == "v81"
+    assert "v50" in PAGE and "PAGE_VERSION = 'v81'" in PAGE
+    assert "MUSE//CONTROL v81" in START_BAT
     assert "3,10" in START_BAT  # Python >= 3.10 check
     with tempfile.TemporaryDirectory() as tmp:
         local = make_agent(tmp)
         local.desktop_files = lambda: []
         local.list_windows = lambda: []
         status = local.status()
-        assert status["app_version"] == "v80"
+        assert status["app_version"] == "v81"
         assert status["build_hash"] == agent.BUILD_HASH
         assert status["disk_mismatch"] is False
         fast = local.fast_state()
-        assert fast["app_version"] == "v80"
+        assert fast["app_version"] == "v81"
         assert fast["restart_required"] is False
     # Niente hot-reload pagina: processo e pagina atomici.
     assert "mtime != _PAGE_MTIME" not in AGENT
@@ -244,7 +244,7 @@ def test_packaging_allowlist_no_runtime():
     for marker in ("MANIFEST", "runtime", "__pycache__",
                    "muse-control-", "sha256"):
         assert marker in text, marker
-    assert "v80" in README
+    assert "v81" in README
 
 
 def test_windowfrompoint_prototype_real_cause():

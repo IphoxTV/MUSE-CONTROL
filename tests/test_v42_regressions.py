@@ -13,10 +13,10 @@ from muse_agent_apps import AppsMixin
 from muse_workspace import Workspace
 
 def test_version():
-    assert agent.APP_VERSION == "v80"
-    assert "PAGE_VERSION = 'v80'" in PAGE
-    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
-    assert "v80" in README
+    assert agent.APP_VERSION == "v81"
+    assert "PAGE_VERSION = 'v81'" in PAGE
+    assert "CONTRACT_VERSION = 'v81.1'" in PAGE
+    assert "v81" in README
 
 def test_text_source_explicit_no_merge():
     assert 'id="wsTextSource"' in PAGE

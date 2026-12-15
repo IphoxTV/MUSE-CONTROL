@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dump esatto dei payload PowerShell generati a runtime (gate v80).
+"""Dump esatto dei payload PowerShell generati a runtime (gate v81).
 
 Non estrae costanti via AST: esercita i percorsi reali di generazione
 (frame worker/one-shot, semantic invoke/pattern, delete, lnk, StartApps,

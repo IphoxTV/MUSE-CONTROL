@@ -35,9 +35,9 @@ TARGET = {"native_handle": 4242, "process_name": "cmd.exe",
 
 class V74(unittest.TestCase):
     def test_version_and_docs(self):
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
         for needle in ("keyboard_focus_lost", "Alt+Z",
                        "start_search_use_command",
                        "foreground_verified", "GetGUIThreadInfo"):

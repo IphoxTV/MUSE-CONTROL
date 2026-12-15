@@ -1987,7 +1987,32 @@ class AuditRunner:
                     < bounds["left"] + bounds["width"]
                     and bounds["top"] <= cy
                     < bounds["top"] + bounds["height"])
-
+        if str(selected).lower() in {"all","mosaic","mosaico","tutti","both","virtual","virtual-desktop","desktop"}:
+            try: monitors=ctx.monitors()
+            except Exception: monitors=[]
+            by_monitor: dict[str,list[dict[str,Any]]] = {}
+            for item in starts:
+                owner=item.get("owner_monitor")
+                key=str(owner) if owner is not None else ""
+                if not key:
+                    x,y=_int(item.get("x")),_int(item.get("y")); w,h=_int(item.get("width")),_int(item.get("height"))
+                    if None not in (x,y,w,h) and w and h:
+                        cx,cy=x+w//2,y+h//2
+                        for mon in monitors:
+                            left,top=_int(mon.get("left")),_int(mon.get("top")); mw,mh=_int(mon.get("width")),_int(mon.get("height"))
+                            if None not in (left,top,mw,mh) and left<=cx<left+mw and top<=cy<top+mh:
+                                key=str(mon.get("number") or mon.get("value") or "monitor");break
+                by_monitor.setdefault(key or "unknown",[]).append(item)
+            details["resolved_by_monitor"]={k:[_element_brief(e) for e in v] for k,v in by_monitor.items()}
+            details["candidates_on_selected_monitor"]=len(starts);details["candidates_other_monitors"]=0
+            details["distinct_bounds"]=len({(e.get("x"),e.get("y"),e.get("width"),e.get("height")) for e in starts})
+            for key,items in by_monitor.items():
+                shapes={(e.get("x"),e.get("y"),e.get("width"),e.get("height")) for e in items}
+                if len(shapes)>1:problems.append(f"Start ambiguo sul monitor {key}: {len(items)} candidati con {len(shapes)} bounds diversi")
+                if any(not (_int(e.get("width")) and _int(e.get("height"))) for e in items):problems.append(f"Start con bounds vuoti sul monitor {key}")
+            if starts:details["resolved_start"]=_element_brief(starts[0])
+            if problems:return _result(FAIL,"; ".join(problems),details)
+            return _result(PASS,f"Start risolto per monitor in vista {selected}: "+ ", ".join(f"monitor {k}={len(v)}" for k,v in sorted(by_monitor.items()))+" (non premuto)",details)
         resolved = [e for e in starts if on_selected(e)]
         details["candidates_on_selected_monitor"] = len(resolved)
         details["candidates_other_monitors"] = \
@@ -3129,7 +3154,6 @@ def render_audit_markdown(report: dict[str, Any]) -> str:
               f"Metodi vietati invocati: "
               f"{report.get('forbidden_invoked') or 'nessuno'}", ""]
     return "\n".join(lines)
-
 
 class AuditMixin:
     """Mixin per LocalAgent: audit one-click via duck typing.

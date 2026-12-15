@@ -258,9 +258,9 @@ class DirectStartTests(unittest.TestCase):
         self.assertIn("_keyboard_only_sendinput", DIRECT); self.assertNotIn("_win_mouse_input", DIRECT)
 
     def test_version_v62(self):
-        self.assertEqual(APP_VERSION, "v80")
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertEqual(APP_VERSION, "v81")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
 
 
 class LetterboxTests(unittest.TestCase):

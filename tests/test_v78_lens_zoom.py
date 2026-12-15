@@ -1,4 +1,4 @@
-"""v80 lens: zoom <text> / zoom click <text>, no coords, no HUD."""
+"""v81 lens: zoom <text> / zoom click <text>, no coords, no HUD."""
 import io
 import sys
 import tempfile
@@ -115,7 +115,7 @@ class LensZoom(unittest.TestCase):
             self.assertEqual(local.invoke_calls, [])
 
     def test_contract_catalog_guide_page(self):
-        self.assertEqual(contract.CONTRACT_VERSION, "v80.1")
+        self.assertEqual(contract.CONTRACT_VERSION, "v81.1")
         for action in ("zoom", "lens", "zoom_click"):
             self.assertIn(action, contract.ACTION_CONTRACTS)
         with tempfile.TemporaryDirectory() as tmp:
@@ -128,7 +128,7 @@ class LensZoom(unittest.TestCase):
             self.assertTrue(status["read_before_act"]["lens_no_coordinates"])
         self.assertIn("zoom click <visible text>", GUIDE)
         self.assertIn("zoom:20000", PAGE)
-        self.assertIn("PAGE_VERSION = 'v80'", PAGE)
+        self.assertIn("PAGE_VERSION = 'v81'", PAGE)
 
 
 if __name__ == "__main__":

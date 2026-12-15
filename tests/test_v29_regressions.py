@@ -12,7 +12,7 @@ class V29Tests(unittest.TestCase):
         self.assertIn("monitor,\n    ...payload", page)
         self.assertIn("dismiss_shell", page)
         self.assertIn("context_menu", page)
-        self.assertIn("muse-control-onboarding-v80", page)
+        self.assertIn("muse-control-onboarding-v81", page)
         self.assertNotIn("prova.txt", page)
         self.assertNotIn("iph"+"ox", page.lower())
 

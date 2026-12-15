@@ -13,7 +13,7 @@ No VPS, no extra account, no open router ports.**
   <img src="assets/demo.gif" alt="MUSE//CONTROL demo" width="860">
 </p>
 
-<p align="center"><em>Current release: v80. Demo desktop shown.</em></p>
+<p align="center"><em>Current release: v81. Demo desktop shown.</em></p>
 
 ## Quickstart
 
@@ -50,7 +50,7 @@ assistant's plugin.
   visible and disarmable.
 - **Local only** — loopback transport, Host/Origin validation and a
   session token. Frames stay in memory; nothing is relayed.
-- **Honest results** — slow/tray apps, stale scans and unverified
+- **Honest results** — slow or tray apps, stale scans and unverified
   actions are declared, not dressed up as success.
 
 ## How it works
@@ -72,7 +72,7 @@ Three paths, in order of preference:
    invisible paths, gated by the consent state above.
 
 Monitor capture uses DXGI Desktop Duplication with a declared GDI
-fallback. At rest, only one small dot sits over the monitor image.
+fallback. At rest, only a single dot sits over the monitor image; panels stay collapsed and errors stay visible for at least 10 seconds.
 
 ## Screenshots
 

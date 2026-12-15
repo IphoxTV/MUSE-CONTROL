@@ -77,19 +77,19 @@ def _width_px(block: str) -> int:
 
 
 def test_version_v50() -> None:
-    assert "<title>MUSE//CONTROL v80</title>" in PAGE
-    assert "PAGE_VERSION = 'v80'" in PAGE
-    assert 'id="onboardingTitle">MUSE//CONTROL v80' in PAGE
+    assert "<title>MUSE//CONTROL v81</title>" in PAGE
+    assert "PAGE_VERSION = 'v81'" in PAGE
+    assert 'id="onboardingTitle">MUSE//CONTROL v81' in PAGE
     # Contratto wire invariato: nessuna azione nuova in v50 pagina.
-    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
+    assert "CONTRACT_VERSION = 'v81.1'" in PAGE
     assert "AVVIA.bat" not in PAGE
 
 
 def test_storage_v50_keys_and_legacy() -> None:
-    for key in ("muse-control-monitor-v80", "muse-editor-draft-v80",
+    for key in ("muse-control-monitor-v81", "muse-editor-draft-v81",
                 "muse-control-jobs-v53",
                 "muse-control-last-output-v53",
-                "muse-control-onboarding-v80",
+                "muse-control-onboarding-v81",
                 "muse-control-client-id-v53"):
         assert key in PAGE, key
     # Legacy v48 dichiarati per migrazione/invalidazione pulita.
@@ -205,7 +205,7 @@ def test_node_v50_behavior() -> None:
     harness = "\n".join(_function_source(name) for name in functions)
     harness += r"""
 const assert = require('node:assert');
-const PAGE_VERSION = 'v80';
+const PAGE_VERSION = 'v81';
 
 // ---- default stale: rilevamento e decisione migrazione ----
 assert.strictEqual(
@@ -213,7 +213,7 @@ assert.strictEqual(
 assert.strictEqual(
   staleVersionedPathVersion('C:\\muse-control-v48\\src'), 48);
 assert.strictEqual(
-  staleVersionedPathVersion('C:\\muse-control-v80'), null);
+  staleVersionedPathVersion('C:\\muse-control-v81'), null);
 assert.strictEqual(staleVersionedPathVersion('D:\\progetto'), null);
 assert.strictEqual(staleVersionedPathVersion(''), null);
 // Vuoto -> base corrente.
@@ -253,7 +253,7 @@ assert.strictEqual(parseEditorDraft(JSON.stringify(
   {v:53, schema:'v53', text:'x', source:'file'})).schema, 'v53');
 assert.strictEqual(parseEditorDraft(JSON.stringify(
   {v:48, schema:'v48', text:'x', source:'file'})).schema, 'legacy');
-const EDITOR_DRAFT_KEY = 'muse-editor-draft-v80';
+const EDITOR_DRAFT_KEY = 'muse-editor-draft-v81';
 const EDITOR_DRAFT_LEGACY_KEYS = ['muse-editor-draft-v48',
   'muse-editor-draft'];
 const EDITOR_DRAFT_MAX = 200000;

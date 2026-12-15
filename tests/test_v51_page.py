@@ -72,11 +72,11 @@ def _function_source(name: str) -> str:
 
 
 def test_version_and_classic_ui() -> None:
-    assert "<title>MUSE//CONTROL v80</title>" in PAGE
-    assert "PAGE_VERSION = 'v80'" in PAGE
-    assert "CONTRACT_VERSION = 'v80.1'" in PAGE
+    assert "<title>MUSE//CONTROL v81</title>" in PAGE
+    assert "PAGE_VERSION = 'v81'" in PAGE
+    assert "CONTRACT_VERSION = 'v81.1'" in PAGE
     assert 'id="wsToggleOverlay"' in PAGE
-    assert "muse-control-overlay-v80" in PAGE
+    assert "muse-control-overlay-v81" in PAGE
     assert "body.overlay-off :is(#semantic, #moveHere)" in PAGE
     # Toolbar sottile e stage pieno preservati.
     assert "#workspace.compact { height:40px; }" in PAGE
